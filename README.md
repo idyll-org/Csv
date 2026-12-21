@@ -29,7 +29,7 @@ Csv = { git = "https://github.com/idyll-org/Csv", branch = "main" }
 
 ## Use
 
-```
+```idris
 use Csv.*
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
