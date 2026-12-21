@@ -1,0 +1,283 @@
+-- Records, positions and errors: the crate's `byte_record.rs`,
+-- `string_record.rs` and `error.rs`.
+--
+-- Copyright Andrew Gallant and the rust-csv contributors, and the Idyll
+-- port's authors. Licensed under MIT or the Unlicense: see LICENSE-MIT,
+-- UNLICENSE and COPYRIGHT.
+
+use Std.Collections.Vector as V
+use Std.Collections.Vector (Vector)
+use Std.Bytes (stringToBytes, bytesToString)
+
+-- Where a record starts: its byte offset, its line (from 1) and its index
+-- among the records read (from 0).
+@pub
+record Position = {
+  byte : Int,
+  line : Int,
+  index : Int
+  }
+
+instance PartialEq Position where
+  p == q = p.byte == q.byte and p.line == q.line and p.index == q.index
+
+instance Debug Position where
+  debug p = "Position { byte = ${p.byte}, line = ${p.line}, index = ${p.index} }"
+
+@pub(pkg)
+startPosition : Position
+startPosition = Position { byte = 0, line = 1, index = 0 }
+
+-- A record of fields as bytes, and where it was read, if it was. Its fields
+-- are read with `ByteRecord.fields r`, as `StringRecord` has fields of the
+-- same names.
+@pub
+record ByteRecord = {
+  fields : Vector (Array UInt8),
+  position : Maybe Position
+  }
+
+-- A record of fields as text, and where it was read, if it was:
+-- `StringRecord.fields r` and `StringRecord.position r`.
+@pub
+record StringRecord = {
+  fields : Vector String,
+  position : Maybe Position
+  }
+
+@pub
+byteRecord : Vector (Array UInt8) -> ByteRecord
+byteRecord fields = ByteRecord { fields = fields, position = Nothing }
+
+@pub
+stringRecord : Vector String -> StringRecord
+stringRecord fields = StringRecord { fields = fields, position = Nothing }
+
+-- The field at `i`.
+@pub
+field : Int -> StringRecord -> Maybe String
+field i r = V.get (StringRecord.fields r) i
+
+@pub
+byteField : Int -> ByteRecord -> Maybe (Array UInt8)
+byteField i r = V.get (ByteRecord.fields r) i
+
+-- A record as the crate keeps it: its fields and position, and the room its
+-- buffers have, on which how the reader reads it depends.
+@pub(pkg)
+record Filled = {
+  fFields : Vector (Array UInt8),
+  fPosition : Maybe Position,
+  fieldsCap : Int,
+  endsCap : Int
+  }
+
+@pub(pkg)
+emptyFilled : Filled
+emptyFilled = Filled { fFields = V.empty, fPosition = Nothing, fieldsCap = 0, endsCap = 0 }
+
+@pub(pkg)
+@terminating
+grow : Int -> Int -> Int
+grow cap need = if cap >= need then cap else grow (if 2 * cap > 4 then 2 * cap else 4) need
+
+@pub(pkg)
+sumLengths : Vector (Array UInt8) -> Int
+sumLengths fields = V.foldl (\(n : Int) (f : Array UInt8) -> n + arrayLen f) 0 fields
+
+-- A record built a field at a time, as `StringRecord::from(vec)` builds it.
+@pub(pkg)
+filledOf : Vector (Array UInt8) -> Filled
+filledOf fields =
+  Filled {
+    fFields = fields,
+    fPosition = Nothing,
+    fieldsCap = grow 0 (sumLengths fields),
+    endsCap = grow 0 (V.len fields)
+    }
+
+@pub(pkg)
+totalBytes : Filled -> Int
+totalBytes f = sumLengths f.fFields
+
+@pub(pkg)
+toByteRecord : Filled -> ByteRecord
+toByteRecord f = ByteRecord { fields = f.fFields, position = f.fPosition }
+
+-- --- UTF-8 --------------------------------------------------------------------------------
+
+byteOr : Array UInt8 -> Int -> Int
+byteOr bytes i = if i < arrayLen bytes then toInt (arrayGetOr (toUInt8 0) bytes i) else 0 - 1
+
+cont : Array UInt8 -> Int -> Int -> Int -> Bool
+cont bytes i lo hi = byteOr bytes i >= lo and byteOr bytes i <= hi
+
+-- The length of the UTF-8 sequence at `i`, or 0 if there is none.
+seqLen : Array UInt8 -> Int -> Int
+seqLen bytes i =
+  let
+    b = byteOr bytes i
+  in if b < 128
+    then 1
+    else if b >= 194 and b <= 223
+      then (if cont bytes (i + 1) 128 191 then 2 else 0)
+      else if b == 224
+        then (if cont bytes (i + 1) 160 191 and cont bytes (i + 2) 128 191 then 3 else 0)
+        else if (b >= 225 and b <= 236) or b == 238 or b == 239
+          then (if cont bytes (i + 1) 128 191 and cont bytes (i + 2) 128 191 then 3 else 0)
+          else if b == 237
+            then (if cont bytes (i + 1) 128 159 and cont bytes (i + 2) 128 191 then 3 else 0)
+            else if b == 240
+              then (if cont bytes (i + 1) 144 191 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
+                then 4
+                else 0)
+              else if b >= 241 and b <= 243
+                then (if cont bytes (i + 1) 128 191 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
+                  then 4
+                  else 0)
+                else if b == 244
+                  then (if cont bytes (i + 1) 128 143 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
+                    then 4
+                    else 0)
+                  else 0
+
+@terminating
+invalidFrom : Array UInt8 -> Int -> Maybe Int
+invalidFrom bytes i =
+  if i >= arrayLen bytes
+    then Nothing
+    else let len = seqLen bytes i in if len == 0 then Just i else invalidFrom bytes (i + len)
+
+-- The length of the valid UTF-8 prefix of `bytes`, or `Nothing` if it is all
+-- valid: Rust's `Utf8Error::valid_up_to`.
+@pub(pkg)
+invalidUtf8At : Array UInt8 -> Maybe Int
+invalidUtf8At bytes = invalidFrom bytes 0
+
+@terminating
+validateFrom : Vector (Array UInt8) -> Int -> Maybe (Int, Int)
+validateFrom fields i =
+  case V.get fields i of
+    Nothing -> Nothing
+    Just bytes ->
+      case invalidUtf8At bytes of
+        Just upTo -> Just (i, upTo)
+        Nothing -> validateFrom fields (i + 1)
+
+-- The first field that is not UTF-8, and how far into it the valid text
+-- goes.
+@pub(pkg)
+validate : Filled -> Maybe (Int, Int)
+validate f = validateFrom f.fFields 0
+
+@pub(pkg)
+toStringRecord : Filled -> StringRecord
+toStringRecord f =
+  StringRecord { fields = V.map (\(b : Array UInt8) ->
+    bytesToString b) f.fFields, position = f.fPosition }
+
+-- --- trimming -----------------------------------------------------------------------------
+
+isAsciiSpace : Int -> Bool
+isAsciiSpace b = b == 32 or b == 9 or b == 10 or b == 12 or b == 13
+
+@terminating
+asciiStart : Array UInt8 -> Int -> Int
+asciiStart bytes i =
+  if i < arrayLen bytes and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes i))
+    then asciiStart bytes (i + 1)
+    else i
+
+@terminating
+asciiStop : Array UInt8 -> Int -> Int -> Int
+asciiStop bytes j lo =
+  if j > lo and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes (j - 1)))
+    then asciiStop bytes (j - 1) lo
+    else j
+
+trimAscii : Array UInt8 -> Array UInt8
+trimAscii bytes =
+  let s = asciiStart bytes 0 in arraySlice bytes s (asciiStop bytes (arrayLen bytes) s)
+
+-- Unicode's `White_Space` property, as Rust's `char::is_whitespace` has it.
+isWhitespace : Char -> Bool
+isWhitespace c =
+  let
+    n = charCode c
+  in (n >= 9 and n <= 13) or n == 32 or n == 133 or n == 160 or n == 5760 or (n >= 8192 and n <= 8202) or n == 8232 or n == 8233 or n == 8239 or n == 8287 or n == 12288
+
+@terminating
+charStart : Array Char -> Int -> Int
+charStart cs i =
+  if i < arrayLen cs and isWhitespace (arrayGetOr 'a' cs i) then charStart cs (i + 1) else i
+
+@terminating
+charStop : Array Char -> Int -> Int -> Int
+charStop cs j lo =
+  if j > lo and isWhitespace (arrayGetOr 'a' cs (j - 1)) then charStop cs (j - 1) lo else j
+
+trimUnicode : Array UInt8 -> Array UInt8
+trimUnicode bytes =
+  let
+    cs = stringToChars (bytesToString bytes)
+    s = charStart cs 0
+  in stringToBytes (charsToString (arraySlice cs s (charStop cs (arrayLen cs) s)))
+
+-- The record with each field trimmed, rebuilt as the crate rebuilds it: with
+-- buffers just the size of what it held.
+trimWith : (Array UInt8 -> Array UInt8) -> Filled -> Filled
+trimWith trim f =
+  if V.isEmpty f.fFields
+    then f
+    else Filled {
+      fFields = V.map trim f.fFields,
+      fPosition = f.fPosition,
+      fieldsCap = totalBytes f,
+      endsCap = V.len f.fFields
+      }
+
+-- ASCII whitespace off each field: `ByteRecord::trim`.
+@pub(pkg)
+trimBytes : Filled -> Filled
+trimBytes f = trimWith trimAscii f
+
+-- Unicode whitespace off each field, which must be UTF-8:
+-- `StringRecord::trim`.
+@pub(pkg)
+trimText : Filled -> Filled
+trimText f = trimWith trimUnicode f
+
+-- --- errors -------------------------------------------------------------------------------
+
+-- What went wrong.
+@pub
+data CsvError = Utf8 (Maybe Position) Int Int | UnequalLengths (Maybe Position) Int Int
+
+utf8Message : Int -> Int -> String
+utf8Message fieldIndex upTo =
+  "invalid utf-8: invalid UTF-8 in field ${fieldIndex} near byte index ${upTo}"
+
+lengthsMessage : Int -> Int -> String
+lengthsMessage expected len =
+  "found record with ${len} fields, but the previous record has ${expected} fields"
+
+-- The error's message, as the crate displays it.
+@pub
+errorMessage : CsvError -> String
+errorMessage e =
+  case e of
+    CsvError.Utf8 (Just p) fieldIndex upTo ->
+      "CSV parse error: record ${p.index} (line ${p.line}, field: ${fieldIndex}, byte: ${p.byte}): ${utf8Message fieldIndex upTo}"
+    CsvError.Utf8 Nothing fieldIndex upTo ->
+      "CSV parse error: field ${fieldIndex}: ${utf8Message fieldIndex upTo}"
+    CsvError.UnequalLengths (Just p) expected len ->
+      "CSV error: record ${p.index} (line: ${p.line}, byte: ${p.byte}): ${lengthsMessage expected len}"
+    CsvError.UnequalLengths Nothing expected len -> "CSV error: ${lengthsMessage expected len}"
+
+-- Where the error was, if the crate knows.
+@pub
+errorPosition : CsvError -> Maybe Position
+errorPosition e =
+  case e of
+    CsvError.Utf8 p a b -> p
+    CsvError.UnequalLengths p a b -> p

@@ -1,0 +1,26 @@
+-- csv: reading and writing CSV. A port of Rust's `csv` crate, version 1.4.0,
+-- and the `csv-core` 0.1.13 parser underneath it, without serde.
+--
+--   use Csv (readerBuilder, readAll, writerBuilder, writeAll)
+--
+--   readAll "name,age\nAda,36\n" readerBuilder
+--     -- Ok [StringRecord ["Ada", "36"]], the headers skipped
+--   writeAll (V.fromList #[V.fromList #["a", "b,c"], V.fromList #["d", "e"]]) writerBuilder
+--     -- Ok "a,\"b,c\"\nd,e\n"
+
+@pub
+use Csv.Core (Terminator, QuoteStyle, isNonNumeric, Configure, withDelimiter, withHasHeaders, withFlexible, withTerminator, withQuote, withDoubleQuote, withComment, withAscii, withBufferCapacity)
+@pub
+use Csv.Core.Terminator.*
+@pub
+use Csv.Core.QuoteStyle.*
+@pub
+use Csv.Record (Position, ByteRecord, StringRecord, byteRecord, stringRecord, field, byteField, CsvError, errorMessage, errorPosition)
+@pub
+use Csv.Record.CsvError.*
+@pub
+use Csv.Reader.*
+@pub
+use Csv.Reader.Trim.*
+@pub
+use Csv.Writer.*

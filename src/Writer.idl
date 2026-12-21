@@ -1,0 +1,252 @@
+-- Writing CSV: the crate's `writer.rs`. The writer keeps the crate's buffer
+-- as a count of the bytes in it, since whether a record takes the crate's
+-- fast path depends on the room left, and the fast path does not keep the
+-- parser-side state the slow one keeps.
+--
+-- Copyright Andrew Gallant and the rust-csv contributors, and the Idyll
+-- port's authors. Licensed under MIT or the Unlicense: see LICENSE-MIT,
+-- UNLICENSE and COPYRIGHT.
+
+use Std.Collections.Vector as V
+use Std.Collections.Vector (Vector)
+use Std.Bytes (stringToBytes, bytesToString)
+use Csv.Core.*
+use Csv.Record.*
+
+-- How to write: the crate's `WriterBuilder`. Start from `writerBuilder` and
+-- change it with the `with` functions it shares with `readerBuilder`, and
+-- `withQuoteStyle` and `withWriterEscape`.
+@pub
+record WriterBuilder = {
+  wbCapacity : Int,
+  wbFlexible : Bool,
+  wbHasHeaders : Bool,
+  wbDelimiter : Int,
+  wbTerminator : Terminator,
+  wbStyle : QuoteStyle,
+  wbQuote : Int,
+  wbEscape : Int,
+  wbDoubleQuote : Bool,
+  wbComment : Maybe Int
+  }
+
+instance Configure WriterBuilder where
+  setDelimiter x b = { b | wbDelimiter = x }
+  setHasHeaders x b = { b | wbHasHeaders = x }
+  setFlexible x b = { b | wbFlexible = x }
+  setTerminator x b = { b | wbTerminator = x }
+  setQuote x b = { b | wbQuote = x }
+  setDoubleQuote x b = { b | wbDoubleQuote = x }
+  setComment x b = { b | wbComment = x }
+  setCapacity x b = { b | wbCapacity = x }
+
+-- The crate's `WriterBuilder`, with its defaults.
+@pub
+writerBuilder : WriterBuilder
+writerBuilder =
+  WriterBuilder {
+    wbCapacity = 8192,
+    wbFlexible = False,
+    wbHasHeaders = True,
+    wbDelimiter = 44,
+    wbTerminator = Terminator.Any 10,
+    wbStyle = QuoteStyle.Necessary,
+    wbQuote = 34,
+    wbEscape = 92,
+    wbDoubleQuote = True,
+    wbComment = Nothing
+    }
+
+-- When fields are quoted: `Always`, `Necessary` (the default), `NonNumeric`
+-- or `Never`.
+@pub
+withQuoteStyle : QuoteStyle -> WriterBuilder -> WriterBuilder
+withQuoteStyle s b = { b | wbStyle = s }
+
+-- The writer's escape character, used before a quote when quotes are not
+-- doubled. It is `\` by default.
+@pub
+withWriterEscape : Char -> WriterBuilder -> WriterBuilder
+withWriterEscape c b = { b | wbEscape = byteOf c }
+
+-- A writer, what it has written, and what is in its buffer.
+@pub
+record Writer = {
+  wCore : CoreWriter,
+  wCapacity : Int,
+  buffered : Int,
+  out : Vector UInt8,
+  wFlexible : Bool,
+  wFirstFieldCount : Maybe Int,
+  fieldsWritten : Int
+  }
+
+-- A writer configured by `b`.
+@pub
+writer : WriterBuilder -> Writer
+writer b =
+  let
+    cfg =
+      WriterConfig {
+        wcDelimiter = b.wbDelimiter,
+        wcTerm = b.wbTerminator,
+        wcStyle = b.wbStyle,
+        wcQuote = b.wbQuote,
+        wcEscape = b.wbEscape,
+        wcDoubleQuote = b.wbDoubleQuote,
+        wcComment = b.wbComment
+        }
+  in Writer {
+    wCore = coreWriter cfg,
+    wCapacity = b.wbCapacity,
+    buffered = 0,
+    out = V.empty,
+    wFlexible = b.wbFlexible,
+    wFirstFieldCount = Nothing,
+    fieldsWritten = 0
+    }
+
+room : Writer -> Int
+room w = w.wCapacity - w.buffered
+
+emit : Vector UInt8 -> Writer -> Writer
+emit bytes w = { w | out = V.append w.out bytes, buffered = w.buffered + V.len bytes }
+
+-- Empties the buffer: the crate's `flush`. The bytes are kept in `out`
+-- already, so only the room changes.
+@pub
+flush : Writer -> Writer
+flush w = { w | buffered = 0 }
+
+-- The field's delimiter, flushing until it fits.
+@terminating
+writeDelimiterStep : Writer -> Writer
+writeDelimiterStep x =
+  case coreWriteDelimiter x.wCore (room x) of
+    (done, bytes, core) ->
+      let x1 = emit bytes { x | wCore = core } in if done then x1 else writeDelimiterStep (flush x1)
+
+-- The record's terminator, flushing until it fits.
+@terminating
+writeTerminatorStep : Writer -> Writer
+writeTerminatorStep x =
+  case coreWriteTerminator x.wCore (room x) of
+    (done, bytes, core) ->
+      let
+        x1 = emit bytes { x | wCore = core }
+      in if done then x1 else writeTerminatorStep (flush x1)
+
+@terminating
+fieldFrom : Array UInt8 -> Int -> Writer -> Writer
+fieldFrom bytes from x =
+  case coreWriteField x.wCore bytes from (room x) of
+    (done, used, out, core) ->
+      if done
+        then emit out { x | wCore = core }
+        else fieldFrom bytes (from + used) (flush (emit out { x | wCore = core }))
+
+fieldImpl : Array UInt8 -> Writer -> Writer
+fieldImpl bytes w =
+  let
+    w1 = if w.fieldsWritten > 0 then writeDelimiterStep w else w
+    w2 = fieldFrom bytes 0 w1
+  in { w2 | fieldsWritten = w2.fieldsWritten + 1 }
+
+checkFieldCount : Writer -> Result CsvError Writer
+checkFieldCount w =
+  if w.wFlexible
+    then Ok w
+    else case w.wFirstFieldCount of
+      Nothing -> Ok { w | wFirstFieldCount = Just w.fieldsWritten }
+      Just expected ->
+        if expected != w.fieldsWritten
+          then Err (CsvError.UnequalLengths Nothing expected w.fieldsWritten)
+          else Ok w
+
+terminatorImpl : Writer -> (Result CsvError (), Writer)
+terminatorImpl w =
+  case checkFieldCount w of
+    Err e -> (Err e, w)
+    Ok w1 -> let w2 = writeTerminatorStep w1 in (Ok (), { w2 | fieldsWritten = 0 })
+
+-- Writes one field of a record: the crate's `write_field`.
+@pub
+writeByteField : Array UInt8 -> Writer -> Writer
+writeByteField bytes w = fieldImpl bytes w
+
+@pub
+writeField : String -> Writer -> Writer
+writeField text w = fieldImpl (stringToBytes text) w
+
+-- Writes a record of bytes and ends it, a field at a time: the crate's
+-- `write_record`. On an error, the fields are written but the record is not
+-- ended.
+@pub
+writeRecordBytes : Vector (Array UInt8) -> Writer -> (Result CsvError (), Writer)
+writeRecordBytes fields w =
+  terminatorImpl (V.foldl (\(x : Writer) (f : Array UInt8) -> fieldImpl f x) w fields)
+
+-- Writes a record of text and ends it.
+@pub
+writeRecord : Vector String -> Writer -> (Result CsvError (), Writer)
+writeRecord fields w = writeRecordBytes (V.map (\(s : String) -> stringToBytes s) fields) w
+
+-- One field of the fast path, with the delimiter before it.
+fastPiece : CoreWriter -> (Int, Array UInt8) -> Vector UInt8
+fastPiece core p =
+  case p of
+    (i, f) ->
+      let
+        cfg = core.cwCfg
+        quoteByte = V.singleton (toUInt8 cfg.wcQuote)
+        sep = if i > 0 then V.singleton (toUInt8 cfg.wcDelimiter) else V.empty
+      in if shouldQuote core f
+        then (case quoteInto f 0 (2 * arrayLen f) cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote of {
+          (a, b, quoted) -> V.concat (V.fromList #[sep, quoteByte, quoted, quoteByte]) })
+        else V.append sep (V.fromArray f)
+
+-- Writes a record of bytes: the crate's `write_byte_record`, which copies a
+-- record straight into the buffer when it is sure to fit.
+@pub
+writeByteRecord : Vector (Array UInt8) -> Writer -> (Result CsvError (), Writer)
+writeByteRecord fields w =
+  let
+    total = sumLengths fields
+    count = V.len fields
+    upperBound = 2 * total + (if count - 1 > 0 then count - 1 else 0) + 2 * count + 2
+  in if total == 0 or room w < upperBound
+    then writeRecordBytes fields w
+    else let
+      core = w.wCore
+      pieces =
+        V.map (\(p : (Int, Array UInt8)) -> fastPiece core p) (V.zip (V.range 0 count) fields)
+      w0 = emit (V.concat pieces) w
+      w1 = { w0 | fieldsWritten = count }
+    in case checkFieldCount w1 of
+      Err e -> (Err e, w1)
+      Ok w2 ->
+        let w3 = emit (termBytesOf core.cwCfg.wcTerm) w2 in (Ok (), { w3 | fieldsWritten = 0 })
+
+-- Everything written, as bytes: the crate's `into_inner` after a flush.
+@pub
+toBytes : Writer -> Array UInt8
+toBytes w = V.toArray w.out
+
+-- Everything written, as text.
+@pub
+toText : Writer -> String
+toText w = bytesToString (toBytes w)
+
+writeRow : Result CsvError Writer -> Vector String -> Result CsvError Writer
+writeRow acc row =
+  case acc of
+    Ok w -> (case writeRecord row w of { (Ok u, w1) -> Ok w1; (Err e, w1) -> Err e })
+    Err e -> Err e
+
+-- `rows` written as `b` says, or the first error.
+@pub
+writeAll : Vector (Vector String) -> WriterBuilder -> Result CsvError String
+writeAll rows b =
+  case V.foldl writeRow (Ok (writer b)) rows of
+    Ok w -> Ok (toText w)
+    Err e -> Err e

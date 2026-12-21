@@ -1,0 +1,413 @@
+-- The port against the crate: every reading, writing and number in
+-- `Cases.idl`, done by the same steps as the crate did them, plus a few
+-- examples.
+
+use Std.Test (assertEq)
+use Std.Collections.Vector as V
+use Std.Collections.Vector (Vector)
+use Std.Result as R
+use Std.Maybe as M
+use Std.Tuple (fst, snd)
+use Std.Bool (not)
+use Std.Collections.List as L
+use Std.Bytes (stringToBytes, bytesToString, bytesToHex)
+use Csv.Cases (readings, writings, numbers)
+use Csv.Core.*
+use Csv.Record.*
+use Csv.Reader.*
+use Csv.Writer.*
+
+-- --- reading the cases --------------------------------------------------------------------
+
+@terminating
+numFrom : String -> Int -> Int -> Int -> Int -> Int
+numFrom s i n k acc =
+  if k >= n then acc else numFrom s i n (k + 1) (acc * 64 + (stringByteAt s (i + k) - 48))
+
+-- A base-64 number of `n` digits at `i`, and where the next field starts.
+num : String -> Int -> Int -> (Int, Int)
+num s i n = (numFrom s i n 0 0, i + n)
+
+-- A string, its length first.
+str : String -> Int -> (String, Int)
+str s i = let len = fst (num s i 3) in (stringSlice s (i + 3) (i + 3 + len), i + 3 + len)
+
+flag : String -> Int -> (Bool, Int)
+flag s i = case num s i 1 of (n, at) -> (n == 1, at)
+
+-- Bytes, their count first and then 2 digits each.
+bytesAt : String -> Int -> (Array UInt8, Int)
+bytesAt s i =
+  case num s i 3 of
+    (count, at) ->
+      (V.toArray (V.map (\(k : Int) ->
+        toUInt8 (fst (num s (at + 2 * k) 2))) (V.range 0 count)), at + 2 * count)
+
+maybeByte : String -> Int -> (Maybe Int, Int)
+maybeByte s i =
+  case flag s i of
+    (present, at) ->
+      if present then (case num s at 2 of { (b, next) -> (Just b, next) }) else (Nothing, at)
+
+@terminating
+listFrom : {a : Type} -> Int -> Int -> (Int -> (a, Int)) -> Vector a -> Int -> (Vector a, Int)
+listFrom k n read acc at =
+  if k >= n
+    then (acc, at)
+    else (case read at of { (x, next) -> listFrom (k + 1) n read (V.pushBack acc x) next })
+
+-- `n` things read one after another from `i`.
+listOf : {a : Type} -> Int -> Int -> (Int -> (a, Int)) -> (Vector a, Int)
+listOf n i read = listFrom 0 n read V.empty i
+
+bytesList : String -> Int -> Int -> (Vector (Array UInt8), Int)
+bytesList s n i = listOf n i (\(p : Int) -> bytesAt s p)
+
+hexes : Vector (Array UInt8) -> Vector String
+hexes fields = V.map (\(b : Array UInt8) -> bytesToHex b) fields
+
+-- What an operation gave, in a form both sides can be compared in: fields
+-- as hex.
+@derive(PartialEq, Debug)
+data Seen = Nothing | Got (Vector String) (Maybe Position) | Failed String | Many (Vector Seen) | Ended Position Bool
+
+readPosition : String -> Int -> (Maybe Position, Int)
+readPosition s i =
+  case flag s i of
+    (present, at) ->
+      if not present
+        then (Nothing, at)
+        else let
+          b = num s at 3
+          l = num s (snd b) 3
+          r = num s (snd l) 3
+        in (Just (Position { byte = fst b, line = fst l, index = fst r }), snd r)
+
+readSeen : String -> Int -> (Seen, Int)
+readSeen s i =
+  case num s i 1 of
+    (k, at) ->
+      if k == 0
+        then (Seen.Nothing, at)
+        else if k == 1
+          then let
+            n = num s at 2
+            fields = bytesList s (fst n) (snd n)
+            pos = readPosition s (snd fields)
+          in (Seen.Got (hexes (fst fields)) (fst pos), snd pos)
+          else (case str s at of { (m, next) -> (Seen.Failed m, next) })
+
+seenText : Result CsvError (Maybe StringRecord) -> Seen
+seenText result =
+  case result of
+    Ok (Just r) ->
+      Seen.Got (hexes (V.map (\(f : String) ->
+        stringToBytes f) (StringRecord.fields r))) (StringRecord.position r)
+    Ok Nothing -> Seen.Nothing
+    Err e -> Seen.Failed (errorMessage e)
+
+seenBytes : Result CsvError (Maybe ByteRecord) -> Seen
+seenBytes result =
+  case result of
+    Ok (Just r) -> Seen.Got (hexes (ByteRecord.fields r)) (ByteRecord.position r)
+    Ok Nothing -> Seen.Nothing
+    Err e -> Seen.Failed (errorMessage e)
+
+trims : Vector Trim
+trims = V.fromList #[Trim.NoTrim, Trim.Headers, Trim.Fields, Trim.All]
+
+charOf : Int -> Char
+charOf b = charFromCode b
+
+readReaderConfig : String -> Int -> (ReaderBuilder, Int)
+readReaderConfig s i =
+  let
+    delimiter = num s i 2
+    crlfFlag = flag s (snd delimiter)
+    term =
+      if fst crlfFlag
+        then (Terminator.CRLF, snd crlfFlag)
+        else (case num s (snd crlfFlag) 2 of { (t, next) -> (Terminator.Any t, next) })
+    quote = num s (snd term) 2
+    escape = maybeByte s (snd quote)
+    doubled = flag s (snd escape)
+    quoting = flag s (snd doubled)
+    comment = maybeByte s (snd quoting)
+    flexible = flag s (snd comment)
+    headers = flag s (snd flexible)
+    trim = num s (snd headers) 1
+    capacity = num s (snd trim) 3
+    ascii = flag s (snd capacity)
+    b =
+      withBufferCapacity (fst capacity) (withTrim (V.getOr Trim.NoTrim trims (fst trim)) (withHasHeaders (fst headers) (withFlexible (fst flexible) (withComment (M.map charOf (fst comment)) (withQuoting (fst quoting) (withDoubleQuote (fst doubled) (withEscape (M.map charOf (fst escape)) (withQuote (charOf (fst quote)) (withTerminator (fst term) (withDelimiter (charOf (fst delimiter)) readerBuilder))))))))))
+  in (if fst ascii then withAscii b else b, snd ascii)
+
+justOf : {a : Type} -> Result CsvError a -> Result CsvError (Maybe a)
+justOf r = R.map (\(x : a) -> Just x) r
+
+-- One operation on the reader: what the crate saw, what the port sees, and
+-- the reader after it.
+readOp : String -> Int -> Reader -> ((Seen, Seen), Int, Reader)
+readOp s i r =
+  let
+    op = num s i 1
+    at = snd op
+    k = fst op
+  in if k == 0
+    then (case readSeen s at of {
+      (want, next) ->
+        case readRecord r of { (result, r1) -> ((want, seenText result), next, r1) } })
+    else if k == 1
+      then (case readSeen s at of {
+        (want, next) ->
+          case readByteRecord r of { (result, r1) -> ((want, seenBytes result), next, r1) } })
+      else if k == 2
+        then (case readSeen s at of {
+          (want, next) ->
+            case headers r of { (result, r1) -> ((want, seenText (justOf result)), next, r1) } })
+        else if k == 3
+          then (case readSeen s at of {
+            (want, next) ->
+              case byteHeaders r of {
+                (result, r1) -> ((want, seenBytes (justOf result)), next, r1) } })
+          else if k == 4
+            then (case num s at 1 of {
+              (n, from) ->
+                case bytesList s n from of {
+                  (fields, next) ->
+                    ((Seen.Nothing, Seen.Nothing), next, setHeaders (V.map (\(f : Array UInt8) ->
+                      bytesToString f) fields) r) } })
+            else if k == 5
+              then (case num s at 1 of {
+                (n, from) ->
+                  case bytesList s n from of {
+                    (fields, next) ->
+                      ((Seen.Nothing, Seen.Nothing), next, setByteHeaders fields r) } })
+              else let
+                n = num s at 2
+                want = listOf (fst n) (snd n) (\(p : Int) -> readSeen s p)
+              in if k == 6
+                then (case records r of {
+                  (results, r1) ->
+                    ((Seen.Many (fst want), Seen.Many (V.map (\(x : Result CsvError StringRecord) ->
+                      seenText (justOf x)) results)), snd want, r1) })
+                else (case byteRecords r of {
+                  (results, r1) ->
+                    ((Seen.Many (fst want), Seen.Many (V.map (\(x : Result CsvError ByteRecord) ->
+                      seenBytes (justOf x)) results)), snd want, r1) })
+
+@terminating
+readOps
+   : String
+  -> Int
+  -> Int
+  -> Int
+  -> Vector Seen
+  -> Vector Seen
+  -> Reader
+  -> (Vector Seen, Vector Seen, Reader, Int)
+readOps s k n at wants gots r =
+  if k >= n
+    then (wants, gots, r, at)
+    else (case readOp s at r of {
+      ((want, got), next, r1) ->
+        readOps s (k + 1) n next (V.pushBack wants want) (V.pushBack gots got) r1 })
+
+runReading : Int -> ((Seen, Seen), Int)
+runReading i =
+  let
+    s = readings
+    b = readReaderConfig s i
+    input = bytesAt s (snd b)
+    ops = num s (snd input) 1
+  in case readOps s 0 (fst ops) (snd ops) V.empty V.empty (fromBytes (fst input) (fst b)) of
+    (wants, gots, r, at) ->
+      let
+        pos = readPosition s at
+        ended = flag s (snd pos)
+        wantEnd =
+          case fst pos of
+            Just p -> Seen.Ended p (fst ended)
+            Nothing -> Seen.Nothing
+      in ((Seen.Many (V.pushBack wants wantEnd), Seen.Many (V.pushBack gots (Seen.Ended (position r) (isDone r)))), snd ended)
+
+-- The number of cases from `i` on, and those the port does differently:
+-- (which, what the crate gave, what the port gives).
+@terminating
+checkAll
+   : {a : Type}
+  -> PartialEq a
+  => String
+  -> (Int
+  -> ((a, a), Int))
+  -> Int
+  -> Int
+  -> Vector (Int, a, a)
+  -> (Int, Vector (Int, a, a))
+checkAll s run i n bad =
+  if i >= stringByteLength s
+    then (n, bad)
+    else (case run i of {
+      ((want, got), next) ->
+        checkAll s run next (n + 1) (if want == got then bad else V.pushBack bad (n, want, got)) })
+
+-- The number of readings, and the first few the port does differently.
+@test
+readingsMatchTheCrate : () -> () ! Test
+readingsMatchTheCrate u =
+  case checkAll readings runReading 0 0 V.empty of
+    (n, bad) ->
+      assertEq (n, V.take bad 1) (1500, V.empty) "readings the port and csv do differently"
+
+terminators : Vector Terminator
+terminators =
+  V.fromList #[
+    Terminator.CRLF,
+    Terminator.Any 10,
+    Terminator.Any 13,
+    Terminator.Any 59,
+    Terminator.Any 124
+  ]
+
+styles : Vector QuoteStyle
+styles =
+  V.fromList #[QuoteStyle.Always, QuoteStyle.Necessary, QuoteStyle.NonNumeric, QuoteStyle.Never]
+
+-- One operation on the writer: what it gave, where its expected outcome
+-- starts, and the writer after it.
+writeOp : String -> Int -> Writer -> (Result CsvError (), Int, Writer)
+writeOp s at w =
+  case num s at 1 of
+    (k, from) ->
+      if k == 0
+        then (case bytesAt s from of { (f, next) -> (Ok (), next, writeByteField f w) })
+        else if k == 3
+          then (Ok (), from, flush w)
+          else (case num s from 1 of {
+            (n, from2) ->
+              case bytesList s n from2 of {
+                (fields, next) ->
+                  if k == 1
+                    then (case writeRecordBytes fields w of { (result, w1) -> (result, next, w1) })
+                    else (case writeByteRecord fields w of {
+                      (result, w1) -> (result, next, w1) }) } })
+
+@terminating
+writeOps
+   : String
+  -> Int
+  -> Int
+  -> Int
+  -> Vector Seen
+  -> Vector Seen
+  -> Writer
+  -> (Vector Seen, Vector Seen, Writer, Int)
+writeOps s k n at wants gots w =
+  if k >= n
+    then (wants, gots, w, at)
+    else (case writeOp s at w of {
+      (result, next, w1) ->
+        let
+          ok = flag s next
+          want =
+            if fst ok
+              then (Seen.Nothing, snd ok)
+              else (case str s (snd ok) of { (m, after) -> (Seen.Failed m, after) })
+          got =
+            case result of
+              Ok u -> Seen.Nothing
+              Err e -> Seen.Failed (errorMessage e)
+        in writeOps s (k + 1) n (snd want) (V.pushBack wants (fst want)) (V.pushBack gots got) w1 })
+
+runWriting : Int -> ((Seen, Seen), Int)
+runWriting i =
+  let
+    s = writings
+    delimiter = num s i 2
+    term = num s (snd delimiter) 1
+    style = num s (snd term) 1
+    quote = num s (snd style) 2
+    escape = num s (snd quote) 2
+    doubled = flag s (snd escape)
+    comment = maybeByte s (snd doubled)
+    flexible = flag s (snd comment)
+    capacity = num s (snd flexible) 3
+    b =
+      withBufferCapacity (fst capacity) (withFlexible (fst flexible) (withComment (M.map charOf (fst comment)) (withDoubleQuote (fst doubled) (withWriterEscape (charOf (fst escape)) (withQuote (charOf (fst quote)) (withQuoteStyle (V.getOr QuoteStyle.Necessary styles (fst style)) (withTerminator (V.getOr Terminator.CRLF terminators (fst term)) (withDelimiter (charOf (fst delimiter)) writerBuilder))))))))
+    ops = num s (snd capacity) 1
+  in case writeOps s 0 (fst ops) (snd ops) V.empty V.empty (writer b) of
+    (wants, gots, w, at) ->
+      let
+        written = bytesAt s at
+      in ((Seen.Many (V.pushBack wants (Seen.Got (V.singleton (bytesToHex (fst written))) Nothing)), Seen.Many (V.pushBack gots (Seen.Got (V.singleton (bytesToHex (toBytes w))) Nothing))), snd written)
+
+@test
+writingsMatchTheCrate : () -> () ! Test
+writingsMatchTheCrate u =
+  case checkAll writings runWriting 0 0 V.empty of
+    (n, bad) ->
+      assertEq (n, V.take bad 1) (1500, V.empty) "writings the port and csv do differently"
+
+runNumber : Int -> ((Bool, Bool), Int)
+runNumber i =
+  case str numbers i of
+    (t, next) ->
+      (case flag numbers next of {
+        (want, after) -> ((want, isNonNumeric (stringToBytes t)), after) })
+
+@test
+numbersMatchTheCrate : () -> () ! Test
+numbersMatchTheCrate u =
+  case checkAll numbers runNumber 0 0 V.empty of
+    (n, bad) ->
+      assertEq (n, V.take bad 3) (536, V.empty) "strings the port and csv-core take differently"
+
+-- --- examples -----------------------------------------------------------------------------
+
+rows : List (List String) -> Vector (Vector String)
+rows xs = V.fromList (L.map (\(r : List String) -> V.fromList r) xs)
+
+fieldsOf : Result CsvError (Vector StringRecord) -> Result String (Vector (Vector String))
+fieldsOf result =
+  R.mapErr errorMessage (R.map (\(rs : Vector StringRecord) ->
+    V.map (\(r : StringRecord) -> StringRecord.fields r) rs) result)
+
+@test
+examples : () -> () ! Test
+examples u =
+  let
+    a =
+      assertEq (fieldsOf (readAll "name,age\nAda,36\n" readerBuilder)) (Ok (rows #[
+        #["Ada", "36"]
+      ])) "read"
+  in assertEq (R.mapErr errorMessage (writeAll (rows #[
+    #["a", "b,c"],
+    #["d", "e"]
+  ]) writerBuilder)) (Ok "a,\"b,c\"\nd,e\n") "write"
+
+-- A comment at the very end, with no line feed after it, reads as an empty
+-- record, as the crate reads it.
+@test
+trailingComment : () -> () ! Test
+trailingComment u =
+  let
+    b = withComment (Just '#') (withHasHeaders False readerBuilder)
+    a = assertEq (fieldsOf (readAll "a\n#c" b)) (Ok (rows #[#["a"], #[""]])) "no line feed"
+  in assertEq (fieldsOf (readAll "a\n#c\n" b)) (Ok (rows #[#["a"]])) "a line feed"
+
+reversedAndQuoted : String
+reversedAndQuoted = "\"709037\",\"Oslo\"\n\"552995\",\"Den Haag\"\n"
+
+-- The README's example.
+@test
+readmeExample : () -> () ! Test
+readmeExample u =
+  let
+    input = "city;population\nOslo;709037\n\"Den Haag\";552995\n"
+    out =
+      case readAll input (withDelimiter ';' readerBuilder) of
+        Ok rs ->
+          writeAll (V.map (\(r : StringRecord) ->
+            V.reverse (StringRecord.fields r)) rs) (withQuoteStyle QuoteStyle.Always writerBuilder)
+        Err e -> Err e
+  in assertEq (R.mapErr errorMessage out) (Ok reversedAndQuoted) "reversed and quoted"
