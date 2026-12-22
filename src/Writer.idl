@@ -28,7 +28,7 @@ record WriterBuilder = {
   wbEscape : Int,
   wbDoubleQuote : Bool,
   wbComment : Maybe Int
-  }
+}
 
 instance Configure WriterBuilder where
   setDelimiter x b = { b | wbDelimiter = x }
@@ -55,7 +55,7 @@ writerBuilder =
     wbEscape = 92,
     wbDoubleQuote = True,
     wbComment = Nothing
-    }
+  }
 
 -- When fields are quoted: `Always`, `Necessary` (the default), `NonNumeric`
 -- or `Never`.
@@ -79,7 +79,7 @@ record Writer = {
   wFlexible : Bool,
   wFirstFieldCount : Maybe Int,
   fieldsWritten : Int
-  }
+}
 
 -- A writer configured by `b`.
 @pub
@@ -95,7 +95,7 @@ writer b =
         wcEscape = b.wbEscape,
         wcDoubleQuote = b.wbDoubleQuote,
         wcComment = b.wbComment
-        }
+      }
   in Writer {
     wCore = coreWriter cfg,
     wCapacity = b.wbCapacity,
@@ -104,7 +104,7 @@ writer b =
     wFlexible = b.wbFlexible,
     wFirstFieldCount = Nothing,
     fieldsWritten = 0
-    }
+  }
 
 room : Writer -> Int
 room w = w.wCapacity - w.buffered
