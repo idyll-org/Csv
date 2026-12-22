@@ -69,7 +69,12 @@ hexes fields = V.map (\(b : Array UInt8) -> bytesToHex b) fields
 -- What an operation gave, in a form both sides can be compared in: fields
 -- as hex.
 @derive(PartialEq, Debug)
-data Seen = Nothing | Got (Vector String) (Maybe Position) | Failed String | Many (Vector Seen) | Ended Position Bool
+data Seen
+  = Nothing
+  | Got (Vector String) (Maybe Position)
+  | Failed String
+  | Many (Vector Seen)
+  | Ended Position Bool
 
 readPosition : String -> Int -> (Maybe Position, Int)
 readPosition s i =
@@ -101,8 +106,9 @@ seenText : Result CsvError (Maybe StringRecord) -> Seen
 seenText result =
   case result of
     Ok (Just r) ->
-      Seen.Got (hexes (V.map (\(f : String) ->
-        stringToBytes f) (StringRecord.fields r))) (StringRecord.position r)
+      Seen.Got
+        (hexes (V.map (\(f : String) -> stringToBytes f) (StringRecord.fields r)))
+        (StringRecord.position r)
     Ok Nothing -> Seen.Nothing
     Err e -> Seen.Failed (errorMessage e)
 
@@ -238,8 +244,7 @@ checkAll
    : {a : Type}
   -> PartialEq a
   => String
-  -> (Int
-  -> ((a, a), Int))
+  -> (Int -> ((a, a), Int))
   -> Int
   -> Int
   -> Vector (Int, a, a)

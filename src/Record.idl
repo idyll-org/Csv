@@ -12,11 +12,7 @@ use Std.Bytes (stringToBytes, bytesToString)
 -- Where a record starts: its byte offset, its line (from 1) and its index
 -- among the records read (from 0).
 @pub
-record Position = {
-  byte : Int,
-  line : Int,
-  index : Int
-  }
+record Position = { byte : Int, line : Int, index : Int }
 
 instance PartialEq Position where
   p == q = p.byte == q.byte and p.line == q.line and p.index == q.index
@@ -32,18 +28,12 @@ startPosition = Position { byte = 0, line = 1, index = 0 }
 -- are read with `ByteRecord.fields r`, as `StringRecord` has fields of the
 -- same names.
 @pub
-record ByteRecord = {
-  fields : Vector (Array UInt8),
-  position : Maybe Position
-  }
+record ByteRecord = { fields : Vector (Array UInt8), position : Maybe Position }
 
 -- A record of fields as text, and where it was read, if it was:
 -- `StringRecord.fields r` and `StringRecord.position r`.
 @pub
-record StringRecord = {
-  fields : Vector String,
-  position : Maybe Position
-  }
+record StringRecord = { fields : Vector String, position : Maybe Position }
 
 @pub
 byteRecord : Vector (Array UInt8) -> ByteRecord
@@ -70,7 +60,7 @@ record Filled = {
   fPosition : Maybe Position,
   fieldsCap : Int,
   endsCap : Int
-  }
+}
 
 @pub(pkg)
 emptyFilled : Filled
@@ -94,7 +84,7 @@ filledOf fields =
     fPosition = Nothing,
     fieldsCap = grow 0 (sumLengths fields),
     endsCap = grow 0 (V.len fields)
-    }
+  }
 
 @pub(pkg)
 totalBytes : Filled -> Int
@@ -173,8 +163,10 @@ validate f = validateFrom f.fFields 0
 @pub(pkg)
 toStringRecord : Filled -> StringRecord
 toStringRecord f =
-  StringRecord { fields = V.map (\(b : Array UInt8) ->
-    bytesToString b) f.fFields, position = f.fPosition }
+  StringRecord {
+    fields = V.map (\(b : Array UInt8) -> bytesToString b) f.fFields,
+    position = f.fPosition
+  }
 
 -- --- trimming -----------------------------------------------------------------------------
 
@@ -234,7 +226,7 @@ trimWith trim f =
       fPosition = f.fPosition,
       fieldsCap = totalBytes f,
       endsCap = V.len f.fFields
-      }
+    }
 
 -- ASCII whitespace off each field: `ByteRecord::trim`.
 @pub(pkg)

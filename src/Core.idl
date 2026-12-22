@@ -35,7 +35,7 @@ record ReaderConfig = {
   rcDoubleQuote : Bool,
   rcComment : Maybe Int,
   rcQuoting : Bool
-  }
+}
 
 termEquals : Terminator -> Int -> Bool
 termEquals term c =
@@ -161,7 +161,7 @@ record CoreReader = {
   crLine : Int,
   crHasRead : Bool,
   crOutputPos : Int
-  }
+}
 
 -- The byte classes: each special byte its own class, added in the crate's
 -- order, and everything else class 0. A byte added twice keeps the later
@@ -224,7 +224,7 @@ coreReader cfg =
         crLine = 1,
         crHasRead = False,
         crOutputPos = 0
-        }
+      }
 
 -- What one call of the parser ended with.
 @pub(pkg)
@@ -347,7 +347,7 @@ record WriterConfig = {
   wcEscape : Int,
   wcDoubleQuote : Bool,
   wcComment : Maybe Int
-  }
+}
 
 -- The bytes that make a field need quotes: the crate's `requires_quotes`.
 @pub(pkg)
@@ -411,7 +411,7 @@ record CoreWriter = {
   cwInField : Bool,
   cwQuoting : Bool,
   cwRecordBytes : Int
-  }
+}
 
 @pub(pkg)
 coreWriter : WriterConfig -> CoreWriter
@@ -422,7 +422,7 @@ coreWriter cfg =
     cwInField = False,
     cwQuoting = False,
     cwRecordBytes = 0
-    }
+  }
 
 @terminating
 anySpecial : Array Bool -> Array UInt8 -> Int -> Bool
