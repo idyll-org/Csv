@@ -21,8 +21,9 @@ use Csv.Writer.*
 
 @terminating
 numFrom : String -> Int -> Int -> Int -> Int -> Int
-numFrom s i n k acc =
-  if k >= n then acc else numFrom s i n (k + 1) (acc * 64 + (stringByteAt s (i + k) - 48))
+numFrom s i n k acc
+  | k >= n = acc
+  | otherwise = numFrom s i n (k + 1) (acc * 64 + (stringByteAt s (i + k) - 48))
 
 -- A base-64 number of `n` digits at `i`, and where the next field starts.
 num : String -> Int -> Int -> (Int, Int)
@@ -51,10 +52,9 @@ maybeByte s i =
 
 @terminating
 listFrom : {a : Type} -> Int -> Int -> (Int -> (a, Int)) -> Vector a -> Int -> (Vector a, Int)
-listFrom k n read acc at =
-  if k >= n
-    then (acc, at)
-    else (case read at of { (x, next) -> listFrom (k + 1) n read (V.pushBack acc x) next })
+listFrom k n read acc at
+  | k >= n = (acc, at)
+  | otherwise = case read at of { (x, next) -> listFrom (k + 1) n read (V.pushBack acc x) next }
 
 -- `n` things read one after another from `i`.
 listOf : {a : Type} -> Int -> Int -> (Int -> (a, Int)) -> (Vector a, Int)
@@ -212,12 +212,12 @@ readOps
   -> Vector Seen
   -> Reader
   -> (Vector Seen, Vector Seen, Reader, Int)
-readOps s k n at wants gots r =
-  if k >= n
-    then (wants, gots, r, at)
-    else (case readOp s at r of {
+readOps s k n at wants gots r
+  | k >= n = (wants, gots, r, at)
+  | otherwise =
+    case readOp s at r of {
       ((want, got), next, r1) ->
-        readOps s (k + 1) n next (V.pushBack wants want) (V.pushBack gots got) r1 })
+        readOps s (k + 1) n next (V.pushBack wants want) (V.pushBack gots got) r1 }
 
 runReading : Int -> ((Seen, Seen), Int)
 runReading i =
@@ -249,12 +249,12 @@ checkAll
   -> Int
   -> Vector (Int, a, a)
   -> (Int, Vector (Int, a, a))
-checkAll s run i n bad =
-  if i >= stringByteLength s
-    then (n, bad)
-    else (case run i of {
+checkAll s run i n bad
+  | i >= stringByteLength s = (n, bad)
+  | otherwise =
+    case run i of {
       ((want, got), next) ->
-        checkAll s run next (n + 1) (if want == got then bad else V.pushBack bad (n, want, got)) })
+        checkAll s run next (n + 1) (if want == got then bad else V.pushBack bad (n, want, got)) }
 
 -- The number of readings, and the first few the port does differently.
 @test
@@ -307,10 +307,10 @@ writeOps
   -> Vector Seen
   -> Writer
   -> (Vector Seen, Vector Seen, Writer, Int)
-writeOps s k n at wants gots w =
-  if k >= n
-    then (wants, gots, w, at)
-    else (case writeOp s at w of {
+writeOps s k n at wants gots w
+  | k >= n = (wants, gots, w, at)
+  | otherwise =
+    case writeOp s at w of {
       (result, next, w1) ->
         let
           ok = flag s next
@@ -322,7 +322,7 @@ writeOps s k n at wants gots w =
             case result of
               Ok u -> Seen.Nothing
               Err e -> Seen.Failed (errorMessage e)
-        in writeOps s (k + 1) n (snd want) (V.pushBack wants (fst want)) (V.pushBack gots got) w1 })
+        in writeOps s (k + 1) n (snd want) (V.pushBack wants (fst want)) (V.pushBack gots got) w1 }
 
 runWriting : Int -> ((Seen, Seen), Int)
 runWriting i =

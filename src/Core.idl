@@ -140,10 +140,10 @@ transition cfg state c =
 
 @terminating
 closureFrom : ReaderConfig -> Int -> Int -> Int -> (Int, Int)
-closureFrom cfg c s action =
-  if s != theEnd and action == epsilon
-    then case transition cfg s c of (s2, a2) -> closureFrom cfg c s2 a2
-    else (s, action)
+closureFrom cfg c s action
+  | s != theEnd and action == epsilon =
+    case transition cfg s c of (s2, a2) -> closureFrom cfg c s2 a2
+  | otherwise = (s, action)
 
 -- Transitions from `state` on `c` until one consumes it.
 closure : ReaderConfig -> Int -> Int -> (Int, Int)
@@ -191,10 +191,10 @@ classesOf cfg =
 
 @terminating
 findRep : Array Int -> Int -> Int -> Maybe Int
-findRep classes k c =
-  if c < 0
-    then Nothing
-    else if arrayGetOr 0 classes c == k then Just c else findRep classes k (c - 1)
+findRep classes k c
+  | c < 0 = Nothing
+  | arrayGetOr 0 classes c == k = Just c
+  | otherwise = findRep classes k (c - 1)
 
 -- A parser for `cfg`, at the start: the crate's `build_dfa`. Each table
 -- entry is the transition of the highest byte in its class, as the crate's
@@ -231,19 +231,19 @@ coreReader cfg =
 data Step = InputEmpty | OutputFull | OutputEndsFull | GotRecord | AtEnd
 
 stepOf : Int -> Bool -> Bool -> Bool -> Bool -> Step
-stepOf state isFinal inputDone outputDone endsDone =
-  if state >= endRecord
-    then Step.GotRecord
-    else if isFinal and state == startRecord
-      then Step.AtEnd
-      else if not inputDone and outputDone
-        then Step.OutputFull
-        else if not inputDone and endsDone then Step.OutputEndsFull else Step.InputEmpty
+stepOf state isFinal inputDone outputDone endsDone
+  | state >= endRecord = Step.GotRecord
+  | isFinal and state == startRecord = Step.AtEnd
+  | not inputDone and outputDone = Step.OutputFull
+  | not inputDone and endsDone = Step.OutputEndsFull
+  | otherwise = Step.InputEmpty
 
 -- Where the parser goes at the end of the input: the crate's
 -- `transition_final_dfa`. The start state doubles as the final one.
 finalState : Int -> Int
-finalState state = if state >= endRecord or state == startRecord then startRecord else endRecord
+finalState state
+  | state >= endRecord or state == startRecord = startRecord
+  | otherwise = endRecord
 
 @pub(pkg)
 byteAt : Array UInt8 -> Int -> Int
@@ -252,10 +252,10 @@ byteAt input i = toInt (arrayGetOr (toUInt8 0) input i)
 -- A run of ordinary bytes, copied straight to the output.
 @terminating
 scanFrom : CoreReader -> Array UInt8 -> Int -> Int -> Int -> Vector UInt8 -> (Int, Vector UInt8)
-scanFrom r input stop outSpace j acc =
-  if j < stop and V.len acc < outSpace and arrayGetOr 0 r.crClasses (byteAt input j) == 0
-    then scanFrom r input stop outSpace (j + 1) (V.pushBack acc (arrayGetOr (toUInt8 0) input j))
-    else (j, acc)
+scanFrom r input stop outSpace j acc
+  | j < stop and V.len acc < outSpace and arrayGetOr 0 r.crClasses (byteAt input j) == 0 =
+    scanFrom r input stop outSpace (j + 1) (V.pushBack acc (arrayGetOr (toUInt8 0) input j))
+  | otherwise = (j, acc)
 
 -- The DFA's loop: the bytes it got to, the field bytes and ends, its state
 -- and its line.
@@ -272,9 +272,9 @@ parseLoop
   -> Int
   -> Int
   -> (Int, Vector UInt8, Vector Int, Int, Int)
-parseLoop r input stop outSpace endsSpace i out ends state line =
-  if i < stop and V.len out < outSpace and V.len ends < endsSpace
-    then let
+parseLoop r input stop outSpace endsSpace i out ends state line
+  | i < stop and V.len out < outSpace and V.len ends < endsSpace =
+    let
       b = byteAt input i
     in case arrayGetOr (0, False) r.crTable (state * r.crNumClasses + arrayGetOr 0 r.crClasses b) of
       (next, copies) ->
@@ -289,7 +289,7 @@ parseLoop r input stop outSpace endsSpace i out ends state line =
             then case scanFrom r input stop outSpace (i + 1) out1 of
               (j, out2) -> parseLoop r input stop outSpace endsSpace j out2 ends1 next line1
             else parseLoop r input stop outSpace endsSpace (i + 1) out1 ends1 next line1
-    else (i, out, ends, state, line)
+  | otherwise = (i, out, ends, state, line)
 
 -- Reads from `input[start..stop]` into at most `outSpace` bytes of fields
 -- and `endsSpace` field ends: the crate's `read_record`. Gives what the call
@@ -375,10 +375,14 @@ digitsFrom bytes i =
   let c = atOr bytes i in if c >= 48 and c <= 57 then digitsFrom bytes (i + 1) else i
 
 atOr : Array UInt8 -> Int -> Int
-atOr bytes i = if i < arrayLen bytes then byteAt bytes i else 0 - 1
+atOr bytes i
+  | i < arrayLen bytes = byteAt bytes i
+  | otherwise = 0 - 1
 
 lowerByte : Int -> Int
-lowerByte c = if c >= 65 and c <= 90 then c + 32 else c
+lowerByte c
+  | c >= 65 and c <= 90 = c + 32
+  | otherwise = c
 
 isWord : Vector Int -> String -> Bool
 isWord rest w = rest == V.map (\(b : UInt8) -> toInt b) (V.fromArray (stringToBytes w))
@@ -426,12 +430,10 @@ coreWriter cfg =
 
 @terminating
 anySpecial : Array Bool -> Array UInt8 -> Int -> Bool
-anySpecial special field i =
-  if i >= arrayLen field
-    then False
-    else if arrayGetOr False special (byteAt field i)
-      then True
-      else anySpecial special field (i + 1)
+anySpecial special field i
+  | i >= arrayLen field = False
+  | arrayGetOr False special (byteAt field i) = True
+  | otherwise = anySpecial special field (i + 1)
 
 @pub(pkg)
 shouldQuote : CoreWriter -> Array UInt8 -> Bool
@@ -445,17 +447,16 @@ shouldQuote w field =
 -- A write: whether it stopped for want of space, the input bytes it
 -- consumed, and the bytes it wrote.
 optimistic : Array UInt8 -> Int -> Int -> Int -> (Bool, Int, Vector UInt8)
-optimistic input from stop space =
-  if stop - from > space
-    then (False, space, V.fromArray (arraySlice input from (from + space)))
-    else (True, stop - from, V.fromArray (arraySlice input from stop))
+optimistic input from stop space
+  | stop - from > space = (False, space, V.fromArray (arraySlice input from (from + space)))
+  | otherwise = (True, stop - from, V.fromArray (arraySlice input from stop))
 
 @terminating
 nextQuote : Array UInt8 -> Int -> Int -> Maybe Int
-nextQuote input quote i =
-  if i >= arrayLen input
-    then Nothing
-    else if byteAt input i == quote then Just i else nextQuote input quote (i + 1)
+nextQuote input quote i
+  | i >= arrayLen input = Nothing
+  | byteAt input i == quote = Just i
+  | otherwise = nextQuote input quote (i + 1)
 
 @terminating
 quoteFrom

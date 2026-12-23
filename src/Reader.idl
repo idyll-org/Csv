@@ -169,14 +169,16 @@ hasHeaders : Reader -> Bool
 hasHeaders r = r.rHasHeaders
 
 minInt : Int -> Int -> Int
-minInt a b = if b < a then b else a
+minInt a b
+  | b < a = b
+  | otherwise = a
 
 -- The next buffer's worth of input, once the last is used up.
 fillBuffer : Reader -> Reader
-fillBuffer r =
-  if r.consumed >= r.filled
-    then { r | filled = r.consumed + minInt r.rCapacity (arrayLen r.rInput - r.consumed) }
-    else r
+fillBuffer r
+  | r.consumed >= r.filled =
+    { r | filled = r.consumed + minInt r.rCapacity (arrayLen r.rInput - r.consumed) }
+  | otherwise = r
 
 -- The fields of `bytes`, split at `ends`.
 splitFields : Vector UInt8 -> Vector Int -> Vector (Array UInt8)
@@ -205,7 +207,9 @@ addRecord f r =
           else (Ok True, counted)
 
 doubled : Int -> Int
-doubled cap = if 2 * cap > 4 then 2 * cap else 4
+doubled cap
+  | 2 * cap > 4 = 2 * cap
+  | otherwise = 4
 
 @terminating
 readLoop : Reader -> Filled -> Vector UInt8 -> Vector Int -> (Result CsvError Bool, Filled, Reader)
@@ -260,7 +264,9 @@ setHeadersFrom given r =
   in { r | rHeaders = Just (Headers { hBytes = bytes1, hText = text1 }) }
 
 trimmedFields : Reader -> Filled -> Filled
-trimmedFields r f = if trimsFields r.rTrim then trimBytes f else f
+trimmedFields r f
+  | trimsFields r.rTrim = trimBytes f
+  | otherwise = f
 
 -- One record as bytes, into a buffer with the room of `buf`: the crate's
 -- `read_byte_record`, headers and all.
