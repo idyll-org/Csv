@@ -69,7 +69,9 @@ emptyFilled = Filled { fFields = V.empty, fPosition = Nothing, fieldsCap = 0, en
 @pub(pkg)
 @terminating
 grow : Int -> Int -> Int
-grow cap need = if cap >= need then cap else grow (if 2 * cap > 4 then 2 * cap else 4) need
+grow cap need
+  | cap >= need = cap
+  | otherwise = grow (if 2 * cap > 4 then 2 * cap else 4) need
 
 @pub(pkg)
 sumLengths : Vector (Array UInt8) -> Int
@@ -97,7 +99,9 @@ toByteRecord f = ByteRecord { fields = f.fFields, position = f.fPosition }
 -- --- UTF-8 --------------------------------------------------------------------------------
 
 byteOr : Array UInt8 -> Int -> Int
-byteOr bytes i = if i < arrayLen bytes then toInt (arrayGetOr (toUInt8 0) bytes i) else 0 - 1
+byteOr bytes i
+  | i < arrayLen bytes = toInt (arrayGetOr (toUInt8 0) bytes i)
+  | otherwise = 0 - 1
 
 cont : Array UInt8 -> Int -> Int -> Int -> Bool
 cont bytes i lo hi = byteOr bytes i >= lo and byteOr bytes i <= hi
@@ -133,10 +137,9 @@ seqLen bytes i =
 
 @terminating
 invalidFrom : Array UInt8 -> Int -> Maybe Int
-invalidFrom bytes i =
-  if i >= arrayLen bytes
-    then Nothing
-    else let len = seqLen bytes i in if len == 0 then Just i else invalidFrom bytes (i + len)
+invalidFrom bytes i
+  | i >= arrayLen bytes = Nothing
+  | otherwise = let len = seqLen bytes i in if len == 0 then Just i else invalidFrom bytes (i + len)
 
 -- The length of the valid UTF-8 prefix of `bytes`, or `Nothing` if it is all
 -- valid: Rust's `Utf8Error::valid_up_to`.
@@ -175,17 +178,17 @@ isAsciiSpace b = b == 32 or b == 9 or b == 10 or b == 12 or b == 13
 
 @terminating
 asciiStart : Array UInt8 -> Int -> Int
-asciiStart bytes i =
-  if i < arrayLen bytes and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes i))
-    then asciiStart bytes (i + 1)
-    else i
+asciiStart bytes i
+  | i < arrayLen bytes and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes i)) =
+    asciiStart bytes (i + 1)
+  | otherwise = i
 
 @terminating
 asciiStop : Array UInt8 -> Int -> Int -> Int
-asciiStop bytes j lo =
-  if j > lo and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes (j - 1)))
-    then asciiStop bytes (j - 1) lo
-    else j
+asciiStop bytes j lo
+  | j > lo and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes (j - 1))) =
+    asciiStop bytes (j - 1) lo
+  | otherwise = j
 
 trimAscii : Array UInt8 -> Array UInt8
 trimAscii bytes =
@@ -200,13 +203,15 @@ isWhitespace c =
 
 @terminating
 charStart : Array Char -> Int -> Int
-charStart cs i =
-  if i < arrayLen cs and isWhitespace (arrayGetOr 'a' cs i) then charStart cs (i + 1) else i
+charStart cs i
+  | i < arrayLen cs and isWhitespace (arrayGetOr 'a' cs i) = charStart cs (i + 1)
+  | otherwise = i
 
 @terminating
 charStop : Array Char -> Int -> Int -> Int
-charStop cs j lo =
-  if j > lo and isWhitespace (arrayGetOr 'a' cs (j - 1)) then charStop cs (j - 1) lo else j
+charStop cs j lo
+  | j > lo and isWhitespace (arrayGetOr 'a' cs (j - 1)) = charStop cs (j - 1) lo
+  | otherwise = j
 
 trimUnicode : Array UInt8 -> Array UInt8
 trimUnicode bytes =
@@ -218,10 +223,10 @@ trimUnicode bytes =
 -- The record with each field trimmed, rebuilt as the crate rebuilds it: with
 -- buffers just the size of what it held.
 trimWith : (Array UInt8 -> Array UInt8) -> Filled -> Filled
-trimWith trim f =
-  if V.isEmpty f.fFields
-    then f
-    else Filled {
+trimWith trim f
+  | V.isEmpty f.fFields = f
+  | otherwise =
+    Filled {
       fFields = V.map trim f.fFields,
       fPosition = f.fPosition,
       fieldsCap = totalBytes f,

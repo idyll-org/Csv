@@ -153,10 +153,10 @@ fieldImpl bytes w =
   in { w2 | fieldsWritten = w2.fieldsWritten + 1 }
 
 checkFieldCount : Writer -> Result CsvError Writer
-checkFieldCount w =
-  if w.wFlexible
-    then Ok w
-    else case w.wFirstFieldCount of
+checkFieldCount w
+  | w.wFlexible = Ok w
+  | otherwise =
+    case w.wFirstFieldCount of
       Nothing -> Ok { w | wFirstFieldCount = Just w.fieldsWritten }
       Just expected ->
         if expected != w.fieldsWritten
