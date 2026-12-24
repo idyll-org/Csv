@@ -153,53 +153,51 @@ justOf r = R.map (\(x : a) -> Just x) r
 -- One operation on the reader: what the crate saw, what the port sees, and
 -- the reader after it.
 readOp : String -> Int -> Reader -> ((Seen, Seen), Int, Reader)
-readOp s i r =
-  let
+readOp s i r
+  | k == 0 =
+    case readSeen s at of {
+      (want, next) -> case readRecord r of { (result, r1) -> ((want, seenText result), next, r1) } }
+  | k == 1 =
+    case readSeen s at of {
+      (want, next) ->
+        case readByteRecord r of { (result, r1) -> ((want, seenBytes result), next, r1) } }
+  | k == 2 =
+    case readSeen s at of {
+      (want, next) ->
+        case headers r of { (result, r1) -> ((want, seenText (justOf result)), next, r1) } }
+  | k == 3 =
+    case readSeen s at of {
+      (want, next) ->
+        case byteHeaders r of { (result, r1) -> ((want, seenBytes (justOf result)), next, r1) } }
+  | k == 4 =
+    case num s at 1 of {
+      (n, from) ->
+        case bytesList s n from of {
+          (fields, next) ->
+            ((Seen.Nothing, Seen.Nothing), next, setHeaders (V.map (\(f : Array UInt8) ->
+              bytesToString f) fields) r) } }
+  | k == 5 =
+    case num s at 1 of {
+      (n, from) ->
+        case bytesList s n from of {
+          (fields, next) -> ((Seen.Nothing, Seen.Nothing), next, setByteHeaders fields r) } }
+  | otherwise =
+    let
+      n = num s at 2
+      want = listOf (fst n) (snd n) (\(p : Int) -> readSeen s p)
+    in if k == 6
+      then (case records r of {
+        (results, r1) ->
+          ((Seen.Many (fst want), Seen.Many (V.map (\(x : Result CsvError StringRecord) ->
+            seenText (justOf x)) results)), snd want, r1) })
+      else (case byteRecords r of {
+        (results, r1) ->
+          ((Seen.Many (fst want), Seen.Many (V.map (\(x : Result CsvError ByteRecord) ->
+            seenBytes (justOf x)) results)), snd want, r1) })
+  where
     op = num s i 1
     at = snd op
     k = fst op
-  in if k == 0
-    then (case readSeen s at of {
-      (want, next) ->
-        case readRecord r of { (result, r1) -> ((want, seenText result), next, r1) } })
-    else if k == 1
-      then (case readSeen s at of {
-        (want, next) ->
-          case readByteRecord r of { (result, r1) -> ((want, seenBytes result), next, r1) } })
-      else if k == 2
-        then (case readSeen s at of {
-          (want, next) ->
-            case headers r of { (result, r1) -> ((want, seenText (justOf result)), next, r1) } })
-        else if k == 3
-          then (case readSeen s at of {
-            (want, next) ->
-              case byteHeaders r of {
-                (result, r1) -> ((want, seenBytes (justOf result)), next, r1) } })
-          else if k == 4
-            then (case num s at 1 of {
-              (n, from) ->
-                case bytesList s n from of {
-                  (fields, next) ->
-                    ((Seen.Nothing, Seen.Nothing), next, setHeaders (V.map (\(f : Array UInt8) ->
-                      bytesToString f) fields) r) } })
-            else if k == 5
-              then (case num s at 1 of {
-                (n, from) ->
-                  case bytesList s n from of {
-                    (fields, next) ->
-                      ((Seen.Nothing, Seen.Nothing), next, setByteHeaders fields r) } })
-              else let
-                n = num s at 2
-                want = listOf (fst n) (snd n) (\(p : Int) -> readSeen s p)
-              in if k == 6
-                then (case records r of {
-                  (results, r1) ->
-                    ((Seen.Many (fst want), Seen.Many (V.map (\(x : Result CsvError StringRecord) ->
-                      seenText (justOf x)) results)), snd want, r1) })
-                else (case byteRecords r of {
-                  (results, r1) ->
-                    ((Seen.Many (fst want), Seen.Many (V.map (\(x : Result CsvError ByteRecord) ->
-                      seenBytes (justOf x)) results)), snd want, r1) })
 
 @terminating
 readOps
