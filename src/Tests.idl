@@ -91,16 +91,15 @@ readPosition s i =
 readSeen : String -> Int -> (Seen, Int)
 readSeen s i =
   case num s i 1 of
-    (k, at) ->
-      if k == 0
-        then (Seen.Nothing, at)
-        else if k == 1
-          then let
-            n = num s at 2
-            fields = bytesList s (fst n) (snd n)
-            pos = readPosition s (snd fields)
-          in (Seen.Got (hexes (fst fields)) (fst pos), snd pos)
-          else (case str s at of { (m, next) -> (Seen.Failed m, next) })
+    (k, at)
+      | k == 0 -> (Seen.Nothing, at)
+      | k == 1 ->
+        let
+          n = num s at 2
+          fields = bytesList s (fst n) (snd n)
+          pos = readPosition s (snd fields)
+        in (Seen.Got (hexes (fst fields)) (fst pos), snd pos)
+      | otherwise -> case str s at of { (m, next) -> (Seen.Failed m, next) }
 
 seenText : Result CsvError (Maybe StringRecord) -> Seen
 seenText result =
@@ -283,19 +282,17 @@ styles =
 writeOp : String -> Int -> Writer -> (Result CsvError (), Int, Writer)
 writeOp s at w =
   case num s at 1 of
-    (k, from) ->
-      if k == 0
-        then (case bytesAt s from of { (f, next) -> (Ok (), next, writeByteField f w) })
-        else if k == 3
-          then (Ok (), from, flush w)
-          else (case num s from 1 of {
-            (n, from2) ->
-              case bytesList s n from2 of {
-                (fields, next) ->
-                  if k == 1
-                    then (case writeRecordBytes fields w of { (result, w1) -> (result, next, w1) })
-                    else (case writeByteRecord fields w of {
-                      (result, w1) -> (result, next, w1) }) } })
+    (k, from)
+      | k == 0 -> case bytesAt s from of { (f, next) -> (Ok (), next, writeByteField f w) }
+      | k == 3 -> (Ok (), from, flush w)
+      | otherwise ->
+        case num s from 1 of {
+          (n, from2) ->
+            case bytesList s n from2 of {
+              (fields, next) ->
+                if k == 1
+                  then (case writeRecordBytes fields w of { (result, w1) -> (result, next, w1) })
+                  else (case writeByteRecord fields w of { (result, w1) -> (result, next, w1) }) } }
 
 @terminating
 writeOps

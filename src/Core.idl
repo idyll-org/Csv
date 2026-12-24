@@ -104,36 +104,32 @@ transition : ReaderConfig -> Int -> Int -> (Int, Int)
 transition cfg state c =
   case state of
     12 -> (theEnd, epsilon)
-    0 ->
-      if termEquals cfg.rcTerm c
-        then (startRecord, discard)
-        else if cfg.rcComment == Just c then (inComment, discard) else (startField, epsilon)
+    0
+      | termEquals cfg.rcTerm c -> (startRecord, discard)
+      | cfg.rcComment == Just c -> (inComment, discard)
+      | otherwise -> (startField, epsilon)
     8 -> (startRecord, epsilon)
-    1 ->
-      if cfg.rcQuoting and cfg.rcQuote == c
-        then (inQuotedField, discard)
-        else if cfg.rcDelimiter == c
-          then (endFieldDelim, discard)
-          else if termEquals cfg.rcTerm c then (endFieldTerm, epsilon) else (inField, copyToOutput)
+    1
+      | cfg.rcQuoting and cfg.rcQuote == c -> (inQuotedField, discard)
+      | cfg.rcDelimiter == c -> (endFieldDelim, discard)
+      | termEquals cfg.rcTerm c -> (endFieldTerm, epsilon)
+      | otherwise -> (inField, copyToOutput)
     7 -> (startField, epsilon)
     10 -> (inRecordTerm, epsilon)
-    2 ->
-      if cfg.rcDelimiter == c
-        then (endFieldDelim, discard)
-        else if termEquals cfg.rcTerm c then (endFieldTerm, epsilon) else (inField, copyToOutput)
-    3 ->
-      if cfg.rcQuoting and cfg.rcQuote == c
-        then (inDoubleEscapedQuote, discard)
-        else if cfg.rcQuoting and cfg.rcEscape == Just c
-          then (inEscapedQuote, discard)
-          else (inQuotedField, copyToOutput)
+    2
+      | cfg.rcDelimiter == c -> (endFieldDelim, discard)
+      | termEquals cfg.rcTerm c -> (endFieldTerm, epsilon)
+      | otherwise -> (inField, copyToOutput)
+    3
+      | cfg.rcQuoting and cfg.rcQuote == c -> (inDoubleEscapedQuote, discard)
+      | cfg.rcQuoting and cfg.rcEscape == Just c -> (inEscapedQuote, discard)
+      | otherwise -> (inQuotedField, copyToOutput)
     4 -> (inQuotedField, copyToOutput)
-    5 ->
-      if cfg.rcQuoting and cfg.rcDoubleQuote and cfg.rcQuote == c
-        then (inQuotedField, copyToOutput)
-        else if cfg.rcDelimiter == c
-          then (endFieldDelim, discard)
-          else if termEquals cfg.rcTerm c then (endFieldTerm, epsilon) else (inField, copyToOutput)
+    5
+      | cfg.rcQuoting and cfg.rcDoubleQuote and cfg.rcQuote == c -> (inQuotedField, copyToOutput)
+      | cfg.rcDelimiter == c -> (endFieldDelim, discard)
+      | termEquals cfg.rcTerm c -> (endFieldTerm, epsilon)
+      | otherwise -> (inField, copyToOutput)
     6 -> if c == 10 then (startRecord, discard) else (inComment, discard)
     11 -> if isCrlf cfg.rcTerm and c == 13 then (crlf, discard) else (endRecord, discard)
     _ -> if c == 10 then (startRecord, discard) else (startRecord, epsilon)
