@@ -193,8 +193,7 @@ trimAscii bytes =
 -- Unicode's `White_Space` property, as Rust's `char::is_whitespace` has it.
 isWhitespace : Char -> Bool
 isWhitespace c =
-  let
-    n = charCode c
+  let n = charCode c
   in (n >= 9 and n <= 13) or n == 32 or n == 133 or n == 160 or n == 5760 or (n >= 8192 and n <= 8202) or n == 8232 or n == 8233 or n == 8239 or n == 8287 or n == 12288
 
 @terminating
@@ -211,9 +210,8 @@ charStop cs j lo
 
 trimUnicode : Array UInt8 -> Array UInt8
 trimUnicode bytes =
-  let
-    cs = stringToChars (bytesToString bytes)
-    s = charStart cs 0
+  let cs = stringToChars (bytesToString bytes)
+      s = charStart cs 0
   in stringToBytes (charsToString (arraySlice cs s (charStop cs (arrayLen cs) s)))
 
 -- The record with each field trimmed, rebuilt as the crate rebuilds it: with
