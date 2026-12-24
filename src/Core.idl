@@ -379,7 +379,7 @@ lowerByte c
   | otherwise = c
 
 isWord : Vector Int -> String -> Bool
-isWord rest w = rest == V.map (\(b : UInt8) -> toInt b) (V.fromArray (stringToBytes w))
+isWord rest w = rest == (w |> stringToBytes |> V.fromArray |> V.map (\(b : UInt8) -> toInt b))
 
 -- Whether `s` fails to parse as a Rust `f64`: optionally signed `inf`,
 -- `infinity` or `nan` in any case, or digits with an optional point and

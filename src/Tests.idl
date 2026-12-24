@@ -106,7 +106,7 @@ seenText result =
   case result of
     Ok (Just r) ->
       Seen.Got
-        (hexes (V.map (\(f : String) -> stringToBytes f) (StringRecord.fields r)))
+        (r |> StringRecord.fields |> V.map (\(f : String) -> stringToBytes f) |> hexes)
         (StringRecord.position r)
     Ok Nothing -> Seen.Nothing
     Err e -> Seen.Failed (errorMessage e)
