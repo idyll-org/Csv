@@ -108,32 +108,28 @@ cont bytes i lo hi = byteOr bytes i >= lo and byteOr bytes i <= hi
 
 -- The length of the UTF-8 sequence at `i`, or 0 if there is none.
 seqLen : Array UInt8 -> Int -> Int
-seqLen bytes i =
-  let
+seqLen bytes i
+  | b < 128 = 1
+  | b >= 194 and b <= 223 = if cont bytes (i + 1) 128 191 then 2 else 0
+  | b == 224 = if cont bytes (i + 1) 160 191 and cont bytes (i + 2) 128 191 then 3 else 0
+  | (b >= 225 and b <= 236) or b == 238 or b == 239 =
+    if cont bytes (i + 1) 128 191 and cont bytes (i + 2) 128 191 then 3 else 0
+  | b == 237 = if cont bytes (i + 1) 128 159 and cont bytes (i + 2) 128 191 then 3 else 0
+  | b == 240 =
+    if cont bytes (i + 1) 144 191 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
+      then 4
+      else 0
+  | b >= 241 and b <= 243 =
+    if cont bytes (i + 1) 128 191 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
+      then 4
+      else 0
+  | b == 244 =
+    if cont bytes (i + 1) 128 143 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
+      then 4
+      else 0
+  | otherwise = 0
+  where
     b = byteOr bytes i
-  in if b < 128
-    then 1
-    else if b >= 194 and b <= 223
-      then (if cont bytes (i + 1) 128 191 then 2 else 0)
-      else if b == 224
-        then (if cont bytes (i + 1) 160 191 and cont bytes (i + 2) 128 191 then 3 else 0)
-        else if (b >= 225 and b <= 236) or b == 238 or b == 239
-          then (if cont bytes (i + 1) 128 191 and cont bytes (i + 2) 128 191 then 3 else 0)
-          else if b == 237
-            then (if cont bytes (i + 1) 128 159 and cont bytes (i + 2) 128 191 then 3 else 0)
-            else if b == 240
-              then (if cont bytes (i + 1) 144 191 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
-                then 4
-                else 0)
-              else if b >= 241 and b <= 243
-                then (if cont bytes (i + 1) 128 191 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
-                  then 4
-                  else 0)
-                else if b == 244
-                  then (if cont bytes (i + 1) 128 143 and cont bytes (i + 2) 128 191 and cont bytes (i + 3) 128 191
-                    then 4
-                    else 0)
-                  else 0
 
 @terminating
 invalidFrom : Array UInt8 -> Int -> Maybe Int

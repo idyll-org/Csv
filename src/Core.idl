@@ -300,15 +300,9 @@ parseRecord
   -> Int
   -> Int
   -> (Step, Int, Vector UInt8, Vector Int, CoreReader)
-parseRecord r input start stop outSpace endsSpace =
-  let
-    bom =
-      not r.crHasRead and stop - start >= 3 and byteAt input start == 239 and byteAt input (start + 1) == 187 and byteAt input (start + 2) == 191
-    from = if bom then start + 3 else start
-    bomLen = if bom then 3 else 0
-    read = { r | crHasRead = True }
-  in if from >= stop
-    then let
+parseRecord r input start stop outSpace endsSpace
+  | from >= stop =
+    let
       s = finalState r.crState
     in case stepOf s True False False False of
       Step.GotRecord ->
@@ -316,20 +310,24 @@ parseRecord r input start stop outSpace endsSpace =
           then (Step.OutputEndsFull, bomLen, V.empty, V.empty, read)
           else (Step.GotRecord, bomLen, V.empty, V.singleton r.crOutputPos, { read | crState = s, crOutputPos = 0 })
       step -> (step, bomLen, V.empty, V.empty, { read | crState = s })
-    else if outSpace == 0
-      then (Step.OutputFull, bomLen, V.empty, V.empty, read)
-      else if endsSpace == 0
-        then (Step.OutputEndsFull, bomLen, V.empty, V.empty, read)
-        else case parseLoop r input stop outSpace endsSpace from V.empty V.empty r.crState r.crLine of
-          (i, out, ends, state, line) ->
-            let
-              step =
-                stepOf state False (i >= stop) (V.len out >= outSpace) (V.len ends >= endsSpace)
-              pos =
-                case step of
-                  Step.GotRecord -> 0
-                  _ -> r.crOutputPos + V.len out
-            in (step, i - from + bomLen, out, ends, { read | crState = state, crLine = line, crOutputPos = pos })
+  | outSpace == 0 = (Step.OutputFull, bomLen, V.empty, V.empty, read)
+  | endsSpace == 0 = (Step.OutputEndsFull, bomLen, V.empty, V.empty, read)
+  | otherwise =
+    case parseLoop r input stop outSpace endsSpace from V.empty V.empty r.crState r.crLine of
+      (i, out, ends, state, line) ->
+        let
+          step = stepOf state False (i >= stop) (V.len out >= outSpace) (V.len ends >= endsSpace)
+          pos =
+            case step of
+              Step.GotRecord -> 0
+              _ -> r.crOutputPos + V.len out
+        in (step, i - from + bomLen, out, ends, { read | crState = state, crLine = line, crOutputPos = pos })
+  where
+    bom =
+      not r.crHasRead and stop - start >= 3 and byteAt input start == 239 and byteAt input (start + 1) == 187 and byteAt input (start + 2) == 191
+    from = if bom then start + 3 else start
+    bomLen = if bom then 3 else 0
+    read = { r | crHasRead = True }
 
 -- --- the writer ---------------------------------------------------------------------------
 
@@ -530,11 +528,9 @@ coreWriteField w input from space =
 -- the bytes written, and the writer.
 @pub(pkg)
 coreWriteDelimiter : CoreWriter -> Int -> (Bool, Vector UInt8, CoreWriter)
-coreWriteDelimiter w space =
-  let
-    cfg = w.cwCfg
-  in if w.cwQuoting
-    then (if space < 1
+coreWriteDelimiter w space
+  | w.cwQuoting =
+    if space < 1
       then (False, V.empty, w)
       else let
         w1 = { w | cwRecordBytes = w.cwRecordBytes + 1, cwQuoting = False }
@@ -543,10 +539,12 @@ coreWriteDelimiter w space =
         else (True, V.fromList #[
           toUInt8 cfg.wcQuote,
           toUInt8 cfg.wcDelimiter
-        ], { w1 | cwRecordBytes = w1.cwRecordBytes + 1, cwInField = False }))
-    else if space < 1
-      then (False, V.empty, w)
-      else (True, V.singleton (toUInt8 cfg.wcDelimiter), { w | cwRecordBytes = w.cwRecordBytes + 1, cwInField = False })
+        ], { w1 | cwRecordBytes = w1.cwRecordBytes + 1, cwInField = False })
+  | space < 1 = (False, V.empty, w)
+  | otherwise =
+    (True, V.singleton (toUInt8 cfg.wcDelimiter), { w | cwRecordBytes = w.cwRecordBytes + 1, cwInField = False })
+  where
+    cfg = w.cwCfg
 
 @pub(pkg)
 termBytesOf : Terminator -> Vector UInt8
