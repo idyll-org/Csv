@@ -164,25 +164,24 @@ record CoreReader = {
 -- class.
 classesOf : ReaderConfig -> (Array Int, Int)
 classesOf cfg =
-  let
-    quoted =
-      if cfg.rcQuoting
-        then case cfg.rcEscape of
-          Just e -> #[cfg.rcQuote, e]
-          Nothing -> #[cfg.rcQuote]
-        else #[]
-    commented =
-      case cfg.rcComment of
-        Just c -> #[c]
-        Nothing -> #[]
-    termBytes =
-      case cfg.rcTerm of
-        Terminator.Any b -> #[b]
-        Terminator.CRLF -> #[13, 10]
-    special = V.fromList (cfg.rcDelimiter :: L.concat #[quoted, commented, termBytes])
-    step =
-      \(acc : (Vector Int, Int)) (b : Int) ->
-        case acc of (table, next) -> (V.set table b next, next + 1)
+  let quoted =
+        if cfg.rcQuoting
+          then case cfg.rcEscape of
+            Just e -> #[cfg.rcQuote, e]
+            Nothing -> #[cfg.rcQuote]
+          else #[]
+      commented =
+        case cfg.rcComment of
+          Just c -> #[c]
+          Nothing -> #[]
+      termBytes =
+        case cfg.rcTerm of
+          Terminator.Any b -> #[b]
+          Terminator.CRLF -> #[13, 10]
+      special = V.fromList (cfg.rcDelimiter :: L.concat #[quoted, commented, termBytes])
+      step =
+        \(acc : (Vector Int, Int)) (b : Int) ->
+          case acc of (table, next) -> (V.set table b next, next + 1)
   in case V.foldl step (V.replicate 256 0, 1) special of (table, next) -> (V.toArray table, next)
 
 @terminating
@@ -200,17 +199,16 @@ coreReader : ReaderConfig -> CoreReader
 coreReader cfg =
   case classesOf cfg of
     (classes, n) ->
-      let
-        reps = V.map (\(k : Int) -> findRep classes k 255) (V.range 0 n)
-        entry =
-          \(state : Int) (k : Int) ->
-            case V.getOr Nothing reps k of
-              Just c ->
-                (case closure cfg state c of { (to, action) -> (to, action == copyToOutput) })
-              Nothing -> (0, False)
-        table =
-          V.concatMap (\(state : Int) ->
-            V.map (\(k : Int) -> entry state k) (V.range 0 n)) (V.range 0 10)
+      let reps = V.map (\(k : Int) -> findRep classes k 255) (V.range 0 n)
+          entry =
+            \(state : Int) (k : Int) ->
+              case V.getOr Nothing reps k of
+                Just c ->
+                  (case closure cfg state c of { (to, action) -> (to, action == copyToOutput) })
+                Nothing -> (0, False)
+          table =
+            V.concatMap (\(state : Int) ->
+              V.map (\(k : Int) -> entry state k) (V.range 0 n)) (V.range 0 10)
       in CoreReader {
         crCfg = cfg,
         crClasses = classes,
@@ -270,15 +268,13 @@ parseLoop
   -> (Int, Vector UInt8, Vector Int, Int, Int)
 parseLoop r input stop outSpace endsSpace i out ends state line
   | i < stop and V.len out < outSpace and V.len ends < endsSpace =
-    let
-      b = byteAt input i
+    let b = byteAt input i
     in case arrayGetOr (0, False) r.crTable (state * r.crNumClasses + arrayGetOr 0 r.crClasses b) of
       (next, copies) ->
-        let
-          out1 = if copies then V.pushBack out (arrayGetOr (toUInt8 0) input i) else out
-          line1 = if b == 10 then line + 1 else line
-          ends1 =
-            if next >= endFieldDelim then V.pushBack ends (r.crOutputPos + V.len out1) else ends
+        let out1 = if copies then V.pushBack out (arrayGetOr (toUInt8 0) input i) else out
+            line1 = if b == 10 then line + 1 else line
+            ends1 =
+              if next >= endFieldDelim then V.pushBack ends (r.crOutputPos + V.len out1) else ends
         in if next > endFieldDelim
           then (i + 1, out1, ends1, next, line1)
           else if next == inField or next == inQuotedField
@@ -302,8 +298,7 @@ parseRecord
   -> (Step, Int, Vector UInt8, Vector Int, CoreReader)
 parseRecord r input start stop outSpace endsSpace
   | from >= stop =
-    let
-      s = finalState r.crState
+    let s = finalState r.crState
     in case stepOf s True False False False of
       Step.GotRecord ->
         if endsSpace == 0
@@ -315,12 +310,11 @@ parseRecord r input start stop outSpace endsSpace
   | otherwise =
     case parseLoop r input stop outSpace endsSpace from V.empty V.empty r.crState r.crLine of
       (i, out, ends, state, line) ->
-        let
-          step = stepOf state False (i >= stop) (V.len out >= outSpace) (V.len ends >= endsSpace)
-          pos =
-            case step of
-              Step.GotRecord -> 0
-              _ -> r.crOutputPos + V.len out
+        let step = stepOf state False (i >= stop) (V.len out >= outSpace) (V.len ends >= endsSpace)
+            pos =
+              case step of
+                Step.GotRecord -> 0
+                _ -> r.crOutputPos + V.len out
         in (step, i - from + bomLen, out, ends, { read | crState = state, crLine = line, crOutputPos = pos })
   where
     bom =
@@ -347,19 +341,19 @@ record WriterConfig = {
 @pub(pkg)
 requiresQuotes : WriterConfig -> Array Bool
 requiresQuotes cfg =
-  let
-    escaped = if cfg.wcDoubleQuote then #[] else #[cfg.wcEscape]
-    termBytes =
-      case cfg.wcTerm of
-        Terminator.CRLF -> #[13, 10]
-        Terminator.Any 10 -> #[13, 10]
-        Terminator.Any 13 -> #[13, 10]
-        Terminator.Any b -> #[b]
-    commented =
-      case cfg.wcComment of
-        Just c -> #[c]
-        Nothing -> #[]
-    bytes = V.fromList (cfg.wcDelimiter :: cfg.wcQuote :: L.concat #[escaped, termBytes, commented])
+  let escaped = if cfg.wcDoubleQuote then #[] else #[cfg.wcEscape]
+      termBytes =
+        case cfg.wcTerm of
+          Terminator.CRLF -> #[13, 10]
+          Terminator.Any 10 -> #[13, 10]
+          Terminator.Any 13 -> #[13, 10]
+          Terminator.Any b -> #[b]
+      commented =
+        case cfg.wcComment of
+          Just c -> #[c]
+          Nothing -> #[]
+      bytes =
+        V.fromList (cfg.wcDelimiter :: cfg.wcQuote :: L.concat #[escaped, termBytes, commented])
   in V.toArray (V.foldl (\(table : Vector Bool) (b : Int) ->
     V.set table b True) (V.replicate 256 False) bytes)
 
@@ -387,18 +381,18 @@ isWord rest w = rest == (w |> stringToBytes |> V.fromArray |> V.map (\(b : UInt8
 @pub
 isNonNumeric : Array UInt8 -> Bool
 isNonNumeric bytes =
-  let
-    n = arrayLen bytes
-    at = \(i : Int) -> atOr bytes i
-    signed = if at 0 == 43 or at 0 == 45 then 1 else 0
-    rest = V.map (\(i : Int) -> lowerByte (at i)) (V.range signed n)
-    intEnd = digitsFrom bytes signed
-    fracEnd = if at intEnd == 46 then digitsFrom bytes (intEnd + 1) else intEnd
-    mantissaDigits = intEnd - signed + (if at intEnd == 46 then fracEnd - intEnd - 1 else 0)
-    expSign = if at (fracEnd + 1) == 43 or at (fracEnd + 1) == 45 then fracEnd + 2 else fracEnd + 1
-    e = digitsFrom bytes expSign
-    expEnd = if lowerByte (at fracEnd) == 101 then (if e > expSign then e else 0 - 1) else fracEnd
-    numeric = mantissaDigits > 0 and expEnd == n
+  let n = arrayLen bytes
+      at = \(i : Int) -> atOr bytes i
+      signed = if at 0 == 43 or at 0 == 45 then 1 else 0
+      rest = V.map (\(i : Int) -> lowerByte (at i)) (V.range signed n)
+      intEnd = digitsFrom bytes signed
+      fracEnd = if at intEnd == 46 then digitsFrom bytes (intEnd + 1) else intEnd
+      mantissaDigits = intEnd - signed + (if at intEnd == 46 then fracEnd - intEnd - 1 else 0)
+      expSign =
+        if at (fracEnd + 1) == 43 or at (fracEnd + 1) == 45 then fracEnd + 2 else fracEnd + 1
+      e = digitsFrom bytes expSign
+      expEnd = if lowerByte (at fracEnd) == 101 then (if e > expSign then e else 0 - 1) else fracEnd
+      numeric = mantissaDigits > 0 and expEnd == n
   in not (isWord rest "inf" or isWord rest "infinity" or isWord rest "nan" or numeric)
 
 -- The writer's state within a record.
@@ -473,17 +467,15 @@ quoteFrom input from quote escape doubleQuote i room out =
         (done, used, bytes) ->
           if not done
             then (False, i + used - from, V.append out bytes)
-            else let
-              left = room - used
-              out1 = V.append out bytes
-            in if left < 2
-              then (False, q - from, out1)
-              else let
-                pair =
-                  if doubleQuote
-                    then V.fromList #[toUInt8 quote, toUInt8 quote]
-                    else V.fromList #[toUInt8 escape, toUInt8 quote]
-              in quoteFrom input from quote escape doubleQuote (q + 1) (left - 2) (V.append out1 pair)
+            else let left = room - used
+                     out1 = V.append out bytes
+                 in if left < 2
+                   then (False, q - from, out1)
+                   else let pair =
+                              if doubleQuote
+                                then V.fromList #[toUInt8 quote, toUInt8 quote]
+                                else V.fromList #[toUInt8 escape, toUInt8 quote]
+                        in quoteFrom input from quote escape doubleQuote (q + 1) (left - 2) (V.append out1 pair)
 
 -- `input[from..]` with its quotes escaped, in at most `space` bytes: the
 -- crate's `quote`.
@@ -497,29 +489,26 @@ quoteInto input from space quote escape doubleQuote =
 @pub(pkg)
 coreWriteField : CoreWriter -> Array UInt8 -> Int -> Int -> (Bool, Int, Vector UInt8, CoreWriter)
 coreWriteField w input from space =
-  let
-    opening =
-      if w.cwInField
-        then Just (w, space, V.empty)
-        else let
-          quoting = shouldQuote w (arraySlice input from (arrayLen input))
-          w1 = { w | cwQuoting = quoting }
-        in if quoting
-          then (if space < 1
-            then Nothing
-            else Just ({ w1 | cwRecordBytes = w1.cwRecordBytes + 1 }, space - 1, V.singleton (toUInt8 w.cwCfg.wcQuote)))
-          else Just (w1, space, V.empty)
+  let opening =
+        if w.cwInField
+          then Just (w, space, V.empty)
+          else let quoting = shouldQuote w (arraySlice input from (arrayLen input))
+                   w1 = { w | cwQuoting = quoting }
+               in if quoting
+                 then (if space < 1
+                   then Nothing
+                   else Just ({ w1 | cwRecordBytes = w1.cwRecordBytes + 1 }, space - 1, V.singleton (toUInt8 w.cwCfg.wcQuote)))
+                 else Just (w1, space, V.empty)
   in case opening of
     Nothing ->
       (False, 0, V.empty, { w | cwQuoting = shouldQuote w (arraySlice input from (arrayLen input)) })
     Just (w2, room, prefix) ->
-      let
-        w3 = { w2 | cwInField = True }
-        cfg = w3.cwCfg
-        written =
-          if w3.cwQuoting
-            then quoteInto input from room cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote
-            else optimistic input from (arrayLen input) room
+      let w3 = { w2 | cwInField = True }
+          cfg = w3.cwCfg
+          written =
+            if w3.cwQuoting
+              then quoteInto input from room cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote
+              else optimistic input from (arrayLen input) room
       in case written of
         (done, used, bytes) ->
           (done, used, V.append prefix bytes, { w3 | cwRecordBytes = w3.cwRecordBytes + V.len bytes })
@@ -532,14 +521,13 @@ coreWriteDelimiter w space
   | w.cwQuoting =
     if space < 1
       then (False, V.empty, w)
-      else let
-        w1 = { w | cwRecordBytes = w.cwRecordBytes + 1, cwQuoting = False }
-      in if space < 2
-        then (False, V.singleton (toUInt8 cfg.wcQuote), w1)
-        else (True, V.fromList #[
-          toUInt8 cfg.wcQuote,
-          toUInt8 cfg.wcDelimiter
-        ], { w1 | cwRecordBytes = w1.cwRecordBytes + 1, cwInField = False })
+      else let w1 = { w | cwRecordBytes = w.cwRecordBytes + 1, cwQuoting = False }
+           in if space < 2
+             then (False, V.singleton (toUInt8 cfg.wcQuote), w1)
+             else (True, V.fromList #[
+               toUInt8 cfg.wcQuote,
+               toUInt8 cfg.wcDelimiter
+             ], { w1 | cwRecordBytes = w1.cwRecordBytes + 1, cwInField = False })
   | space < 1 = (False, V.empty, w)
   | otherwise =
     (True, V.singleton (toUInt8 cfg.wcDelimiter), { w | cwRecordBytes = w.cwRecordBytes + 1, cwInField = False })
@@ -558,30 +546,27 @@ termBytesOf term =
 @pub(pkg)
 coreWriteTerminator : CoreWriter -> Int -> (Bool, Vector UInt8, CoreWriter)
 coreWriteTerminator w space =
-  let
-    cfg = w.cwCfg
-    quoteByte = toUInt8 cfg.wcQuote
-    emptied =
-      if w.cwRecordBytes == 0
-        then (if space < 2
-          then Nothing
-          else Just (V.fromList #[quoteByte, quoteByte], space - 2, { w | cwRecordBytes = 2 }))
-        else Just (V.empty, space, w)
+  let cfg = w.cwCfg
+      quoteByte = toUInt8 cfg.wcQuote
+      emptied =
+        if w.cwRecordBytes == 0
+          then (if space < 2
+            then Nothing
+            else Just (V.fromList #[quoteByte, quoteByte], space - 2, { w | cwRecordBytes = 2 }))
+          else Just (V.empty, space, w)
   in case emptied of
     Nothing -> (False, V.empty, w)
     Just (out0, room0, w0) ->
-      let
-        closed =
-          if w0.cwQuoting
-            then (if room0 < 1
-              then Nothing
-              else Just (V.pushBack out0 quoteByte, room0 - 1, { w0 | cwRecordBytes = w0.cwRecordBytes + 1, cwQuoting = False }))
-            else Just (out0, room0, w0)
+      let closed =
+            if w0.cwQuoting
+              then (if room0 < 1
+                then Nothing
+                else Just (V.pushBack out0 quoteByte, room0 - 1, { w0 | cwRecordBytes = w0.cwRecordBytes + 1, cwQuoting = False }))
+              else Just (out0, room0, w0)
       in case closed of
         Nothing -> (False, V.empty, w0)
         Just (out1, room1, w1) ->
-          let
-            term = termBytesOf cfg.wcTerm
+          let term = termBytesOf cfg.wcTerm
           in if V.len term > room1
             then (False, out1, w1)
             else (True, V.append out1 term, { w1 | cwRecordBytes = 0, cwInField = False })

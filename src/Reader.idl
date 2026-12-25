@@ -120,17 +120,16 @@ record Reader = {
 @pub
 fromBytes : Array UInt8 -> ReaderBuilder -> Reader
 fromBytes bytes b =
-  let
-    cfg =
-      ReaderConfig {
-        rcDelimiter = b.rbDelimiter,
-        rcTerm = b.rbTerminator,
-        rcQuote = b.rbQuote,
-        rcEscape = b.rbEscape,
-        rcDoubleQuote = b.rbDoubleQuote,
-        rcComment = b.rbComment,
-        rcQuoting = b.rbQuoting
-      }
+  let cfg =
+        ReaderConfig {
+          rcDelimiter = b.rbDelimiter,
+          rcTerm = b.rbTerminator,
+          rcQuote = b.rbQuote,
+          rcEscape = b.rbEscape,
+          rcDoubleQuote = b.rbDoubleQuote,
+          rcComment = b.rbComment,
+          rcQuoting = b.rbQuoting
+        }
   in Reader {
     rCore = coreReader cfg,
     rInput = bytes,
@@ -183,20 +182,18 @@ fillBuffer r
 -- The fields of `bytes`, split at `ends`.
 splitFields : Vector UInt8 -> Vector Int -> Vector (Array UInt8)
 splitFields bytes ends =
-  let
-    arr = V.toArray bytes
-    step =
-      \(acc : (Vector (Array UInt8), Int)) (stop : Int) ->
-        case acc of (fields, start) -> (V.pushBack fields (arraySlice arr start stop), stop)
+  let arr = V.toArray bytes
+      step =
+        \(acc : (Vector (Array UInt8), Int)) (stop : Int) ->
+          case acc of (fields, start) -> (V.pushBack fields (arraySlice arr start stop), stop)
   in case V.foldl step (V.empty, 0) ends of (fields, last) -> fields
 
 -- Counts the record, and checks its length against the first's.
 addRecord : Filled -> Reader -> (Result CsvError Bool, Reader)
 addRecord f r =
-  let
-    p = r.pos
-    counted = { r | pos = { p | index = p.index + 1 } }
-    len = V.len f.fFields
+  let p = r.pos
+      counted = { r | pos = { p | index = p.index + 1 } }
+      len = V.len f.fFields
   in if r.rFlexible
     then (Ok True, counted)
     else case r.rFirstFieldCount of
@@ -214,23 +211,20 @@ doubled cap
 @terminating
 readLoop : Reader -> Filled -> Vector UInt8 -> Vector Int -> (Result CsvError Bool, Filled, Reader)
 readLoop rd f out ends =
-  let
-    r1 = fillBuffer rd
+  let r1 = fillBuffer rd
   in case parseRecord r1.rCore r1.rInput r1.consumed r1.filled (f.fieldsCap - V.len out) (f.endsCap - V.len ends) of
     (step, nin, bytes, newEnds, core) ->
-      let
-        p = r1.pos
-        moved = { p | byte = p.byte + nin, line = core.crLine }
-        r2 = { r1 | rCore = core, consumed = r1.consumed + nin, pos = moved }
-        out1 = V.append out bytes
-        ends1 = V.append ends newEnds
+      let p = r1.pos
+          moved = { p | byte = p.byte + nin, line = core.crLine }
+          r2 = { r1 | rCore = core, consumed = r1.consumed + nin, pos = moved }
+          out1 = V.append out bytes
+          ends1 = V.append ends newEnds
       in case step of
         Step.InputEmpty -> readLoop r2 f out1 ends1
         Step.OutputFull -> readLoop r2 { f | fieldsCap = doubled f.fieldsCap } out1 ends1
         Step.OutputEndsFull -> readLoop r2 { f | endsCap = doubled f.endsCap } out1 ends1
         Step.GotRecord ->
-          let
-            done = { f | fFields = splitFields out1 ends1 }
+          let done = { f | fFields = splitFields out1 ends1 }
           in (case addRecord done r2 of { (result, r3) -> (result, done, r3) })
         Step.AtEnd -> (Ok False, f, { r2 | eof = True })
 
@@ -238,29 +232,27 @@ readLoop rd f out ends =
 -- `read_byte_record_impl`.
 readImpl : Reader -> Filled -> (Result CsvError Bool, Filled, Reader)
 readImpl r buf =
-  let
-    start = { buf | fFields = V.empty, fPosition = Just r.pos }
+  let start = { buf | fFields = V.empty, fPosition = Just r.pos }
   in if r.eof then (Ok False, start, r) else readLoop r start V.empty V.empty
 
 -- Sets the headers from bytes (`Err`) or text (`Ok`): the crate's
 -- `set_headers_impl`.
 setHeadersFrom : Result Filled Filled -> Reader -> Reader
 setHeadersFrom given r =
-  let
-    bytes =
-      case given of
-        Ok f -> f
-        Err f -> f
-    text =
-      case given of
-        Ok f -> Ok f
-        Err f -> (case validate f of { Just bad -> Err bad; Nothing -> Ok f })
-    trimmed = trimsHeaders r.rTrim
-    text1 =
-      case text of
-        Ok f -> Ok (if trimmed then trimText f else f)
-        Err e -> Err e
-    bytes1 = if trimmed then trimBytes bytes else bytes
+  let bytes =
+        case given of
+          Ok f -> f
+          Err f -> f
+      text =
+        case given of
+          Ok f -> Ok f
+          Err f -> (case validate f of { Just bad -> Err bad; Nothing -> Ok f })
+      trimmed = trimsHeaders r.rTrim
+      text1 =
+        case text of
+          Ok f -> Ok (if trimmed then trimText f else f)
+          Err e -> Err e
+      bytes1 = if trimmed then trimBytes bytes else bytes
   in { r | rHeaders = Just (Headers { hBytes = bytes1, hText = text1 }) }
 
 trimmedFields : Reader -> Filled -> Filled
@@ -272,8 +264,7 @@ trimmedFields r f
 -- `read_byte_record`, headers and all.
 readBytes : Reader -> Filled -> (Result CsvError Bool, Filled, Reader)
 readBytes r buf =
-  let
-    replay = if not r.rHasHeaders and not r.first then r.rHeaders else Nothing
+  let replay = if not r.rHasHeaders and not r.first then r.rHeaders else Nothing
   in case replay of
     Just h ->
       let f = trimmedFields r h.hBytes in (Ok (not (V.isEmpty f.fFields)), f, { r | first = True })
@@ -281,13 +272,11 @@ readBytes r buf =
       case readImpl r buf of
         (Err e, f, r1) -> (Err e, f, r1)
         (Ok ok, f, r1) ->
-          let
-            r2 = { r1 | first = True }
+          let r2 = { r1 | first = True }
           in case r2.rHeaders of
             Just h -> (Ok ok, trimmedFields r2 f, r2)
             Nothing ->
-              let
-                r3 = setHeadersFrom (Err f) r2
+              let r3 = setHeadersFrom (Err f) r2
               in if r3.rHasHeaders
                 then (case readImpl r3 f of {
                   (result, f2, r4) -> (result, trimmedFields r4 f2, r4) })
@@ -297,23 +286,21 @@ readBytes r buf =
 -- `read_record`.
 readText : Reader -> Filled -> (Result CsvError Bool, Filled, Reader)
 readText r buf =
-  let
-    before = r.pos
+  let before = r.pos
   in case readBytes r buf of
     (result, f, r1) ->
-      let
-        bad = validate f
-        f1 =
-          case bad of
-            Just x -> { f | fFields = V.empty }
-            Nothing -> f
-        checked =
-          case result of
-            Err e -> Err e
-            Ok ok ->
-              case bad of
-                Just (fieldIndex, upTo) -> Err (CsvError.Utf8 (Just before) fieldIndex upTo)
-                Nothing -> Ok ok
+      let bad = validate f
+          f1 =
+            case bad of
+              Just x -> { f | fFields = V.empty }
+              Nothing -> f
+          checked =
+            case result of
+              Err e -> Err e
+              Ok ok ->
+                case bad of
+                  Just (fieldIndex, upTo) -> Err (CsvError.Utf8 (Just before) fieldIndex upTo)
+                  Nothing -> Ok ok
       in (checked, if trimsFields r1.rTrim then trimText f1 else f1, r1)
 
 asText : Result CsvError Bool -> Filled -> Result CsvError (Maybe StringRecord)

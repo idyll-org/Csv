@@ -85,17 +85,16 @@ record Writer = {
 @pub
 writer : WriterBuilder -> Writer
 writer b =
-  let
-    cfg =
-      WriterConfig {
-        wcDelimiter = b.wbDelimiter,
-        wcTerm = b.wbTerminator,
-        wcStyle = b.wbStyle,
-        wcQuote = b.wbQuote,
-        wcEscape = b.wbEscape,
-        wcDoubleQuote = b.wbDoubleQuote,
-        wcComment = b.wbComment
-      }
+  let cfg =
+        WriterConfig {
+          wcDelimiter = b.wbDelimiter,
+          wcTerm = b.wbTerminator,
+          wcStyle = b.wbStyle,
+          wcQuote = b.wbQuote,
+          wcEscape = b.wbEscape,
+          wcDoubleQuote = b.wbDoubleQuote,
+          wcComment = b.wbComment
+        }
   in Writer {
     wCore = coreWriter cfg,
     wCapacity = b.wbCapacity,
@@ -132,8 +131,7 @@ writeTerminatorStep : Writer -> Writer
 writeTerminatorStep x =
   case coreWriteTerminator x.wCore (room x) of
     (done, bytes, core) ->
-      let
-        x1 = emit bytes { x | wCore = core }
+      let x1 = emit bytes { x | wCore = core }
       in if done then x1 else writeTerminatorStep (flush x1)
 
 @terminating
@@ -147,9 +145,8 @@ fieldFrom bytes from x =
 
 fieldImpl : Array UInt8 -> Writer -> Writer
 fieldImpl bytes w =
-  let
-    w1 = if w.fieldsWritten > 0 then writeDelimiterStep w else w
-    w2 = fieldFrom bytes 0 w1
+  let w1 = if w.fieldsWritten > 0 then writeDelimiterStep w else w
+      w2 = fieldFrom bytes 0 w1
   in { w2 | fieldsWritten = w2.fieldsWritten + 1 }
 
 checkFieldCount : Writer -> Result CsvError Writer
@@ -196,10 +193,9 @@ fastPiece : CoreWriter -> (Int, Array UInt8) -> Vector UInt8
 fastPiece core p =
   case p of
     (i, f) ->
-      let
-        cfg = core.cwCfg
-        quoteByte = V.singleton (toUInt8 cfg.wcQuote)
-        sep = if i > 0 then V.singleton (toUInt8 cfg.wcDelimiter) else V.empty
+      let cfg = core.cwCfg
+          quoteByte = V.singleton (toUInt8 cfg.wcQuote)
+          sep = if i > 0 then V.singleton (toUInt8 cfg.wcDelimiter) else V.empty
       in if shouldQuote core f
         then (case quoteInto f 0 (2 * arrayLen f) cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote of {
           (a, b, quoted) -> V.concat (V.fromList #[sep, quoteByte, quoted, quoteByte]) })
@@ -210,22 +206,21 @@ fastPiece core p =
 @pub
 writeByteRecord : Vector (Array UInt8) -> Writer -> (Result CsvError (), Writer)
 writeByteRecord fields w =
-  let
-    total = sumLengths fields
-    count = V.len fields
-    upperBound = 2 * total + (if count - 1 > 0 then count - 1 else 0) + 2 * count + 2
+  let total = sumLengths fields
+      count = V.len fields
+      upperBound = 2 * total + (if count - 1 > 0 then count - 1 else 0) + 2 * count + 2
   in if total == 0 or room w < upperBound
     then writeRecordBytes fields w
-    else let
-      core = w.wCore
-      pieces =
-        V.map (\(p : (Int, Array UInt8)) -> fastPiece core p) (V.zip (V.range 0 count) fields)
-      w0 = emit (V.concat pieces) w
-      w1 = { w0 | fieldsWritten = count }
-    in case checkFieldCount w1 of
-      Err e -> (Err e, w1)
-      Ok w2 ->
-        let w3 = emit (termBytesOf core.cwCfg.wcTerm) w2 in (Ok (), { w3 | fieldsWritten = 0 })
+    else let core = w.wCore
+             pieces =
+               V.map (\(p : (Int, Array UInt8)) ->
+                 fastPiece core p) (V.zip (V.range 0 count) fields)
+             w0 = emit (V.concat pieces) w
+             w1 = { w0 | fieldsWritten = count }
+         in case checkFieldCount w1 of
+           Err e -> (Err e, w1)
+           Ok w2 ->
+             let w3 = emit (termBytesOf core.cwCfg.wcTerm) w2 in (Ok (), { w3 | fieldsWritten = 0 })
 
 -- Everything written, as bytes: the crate's `into_inner` after a flush.
 @pub

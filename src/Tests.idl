@@ -82,11 +82,10 @@ readPosition s i =
     (present, at) ->
       if not present
         then (Nothing, at)
-        else let
-          b = num s at 3
-          l = num s (snd b) 3
-          r = num s (snd l) 3
-        in (Just (Position { byte = fst b, line = fst l, index = fst r }), snd r)
+        else let b = num s at 3
+                 l = num s (snd b) 3
+                 r = num s (snd l) 3
+             in (Just (Position { byte = fst b, line = fst l, index = fst r }), snd r)
 
 readSeen : String -> Int -> (Seen, Int)
 readSeen s i =
@@ -94,10 +93,9 @@ readSeen s i =
     (k, at)
       | k == 0 -> (Seen.Nothing, at)
       | k == 1 ->
-        let
-          n = num s at 2
-          fields = bytesList s (fst n) (snd n)
-          pos = readPosition s (snd fields)
+        let n = num s at 2
+            fields = bytesList s (fst n) (snd n)
+            pos = readPosition s (snd fields)
         in (Seen.Got (hexes (fst fields)) (fst pos), snd pos)
       | otherwise -> case str s at of { (m, next) -> (Seen.Failed m, next) }
 
@@ -126,25 +124,24 @@ charOf b = charFromCode b
 
 readReaderConfig : String -> Int -> (ReaderBuilder, Int)
 readReaderConfig s i =
-  let
-    delimiter = num s i 2
-    crlfFlag = flag s (snd delimiter)
-    term =
-      if fst crlfFlag
-        then (Terminator.CRLF, snd crlfFlag)
-        else (case num s (snd crlfFlag) 2 of { (t, next) -> (Terminator.Any t, next) })
-    quote = num s (snd term) 2
-    escape = maybeByte s (snd quote)
-    doubled = flag s (snd escape)
-    quoting = flag s (snd doubled)
-    comment = maybeByte s (snd quoting)
-    flexible = flag s (snd comment)
-    headers = flag s (snd flexible)
-    trim = num s (snd headers) 1
-    capacity = num s (snd trim) 3
-    ascii = flag s (snd capacity)
-    b =
-      withBufferCapacity (fst capacity) (withTrim (V.getOr Trim.NoTrim trims (fst trim)) (withHasHeaders (fst headers) (withFlexible (fst flexible) (withComment (M.map charOf (fst comment)) (withQuoting (fst quoting) (withDoubleQuote (fst doubled) (withEscape (M.map charOf (fst escape)) (withQuote (charOf (fst quote)) (withTerminator (fst term) (withDelimiter (charOf (fst delimiter)) readerBuilder))))))))))
+  let delimiter = num s i 2
+      crlfFlag = flag s (snd delimiter)
+      term =
+        if fst crlfFlag
+          then (Terminator.CRLF, snd crlfFlag)
+          else (case num s (snd crlfFlag) 2 of { (t, next) -> (Terminator.Any t, next) })
+      quote = num s (snd term) 2
+      escape = maybeByte s (snd quote)
+      doubled = flag s (snd escape)
+      quoting = flag s (snd doubled)
+      comment = maybeByte s (snd quoting)
+      flexible = flag s (snd comment)
+      headers = flag s (snd flexible)
+      trim = num s (snd headers) 1
+      capacity = num s (snd trim) 3
+      ascii = flag s (snd capacity)
+      b =
+        withBufferCapacity (fst capacity) (withTrim (V.getOr Trim.NoTrim trims (fst trim)) (withHasHeaders (fst headers) (withFlexible (fst flexible) (withComment (M.map charOf (fst comment)) (withQuoting (fst quoting) (withDoubleQuote (fst doubled) (withEscape (M.map charOf (fst escape)) (withQuote (charOf (fst quote)) (withTerminator (fst term) (withDelimiter (charOf (fst delimiter)) readerBuilder))))))))))
   in (if fst ascii then withAscii b else b, snd ascii)
 
 justOf : {a : Type} -> Result CsvError a -> Result CsvError (Maybe a)
@@ -182,9 +179,8 @@ readOp s i r
         case bytesList s n from of {
           (fields, next) -> ((Seen.Nothing, Seen.Nothing), next, setByteHeaders fields r) } }
   | otherwise =
-    let
-      n = num s at 2
-      want = listOf (fst n) (snd n) (\(p : Int) -> readSeen s p)
+    let n = num s at 2
+        want = listOf (fst n) (snd n) (\(p : Int) -> readSeen s p)
     in if k == 6
       then (case records r of {
         (results, r1) ->
@@ -218,20 +214,18 @@ readOps s k n at wants gots r
 
 runReading : Int -> ((Seen, Seen), Int)
 runReading i =
-  let
-    s = readings
-    b = readReaderConfig s i
-    input = bytesAt s (snd b)
-    ops = num s (snd input) 1
+  let s = readings
+      b = readReaderConfig s i
+      input = bytesAt s (snd b)
+      ops = num s (snd input) 1
   in case readOps s 0 (fst ops) (snd ops) V.empty V.empty (fromBytes (fst input) (fst b)) of
     (wants, gots, r, at) ->
-      let
-        pos = readPosition s at
-        ended = flag s (snd pos)
-        wantEnd =
-          case fst pos of
-            Just p -> Seen.Ended p (fst ended)
-            Nothing -> Seen.Nothing
+      let pos = readPosition s at
+          ended = flag s (snd pos)
+          wantEnd =
+            case fst pos of
+              Just p -> Seen.Ended p (fst ended)
+              Nothing -> Seen.Nothing
       in ((Seen.Many (V.pushBack wants wantEnd), Seen.Many (V.pushBack gots (Seen.Ended (position r) (isDone r)))), snd ended)
 
 -- The number of cases from `i` on, and those the port does differently:
@@ -307,38 +301,35 @@ writeOps s k n at wants gots w
   | otherwise =
     case writeOp s at w of {
       (result, next, w1) ->
-        let
-          ok = flag s next
-          want =
-            if fst ok
-              then (Seen.Nothing, snd ok)
-              else (case str s (snd ok) of { (m, after) -> (Seen.Failed m, after) })
-          got =
-            case result of
-              Ok u -> Seen.Nothing
-              Err e -> Seen.Failed (errorMessage e)
+        let ok = flag s next
+            want =
+              if fst ok
+                then (Seen.Nothing, snd ok)
+                else (case str s (snd ok) of { (m, after) -> (Seen.Failed m, after) })
+            got =
+              case result of
+                Ok u -> Seen.Nothing
+                Err e -> Seen.Failed (errorMessage e)
         in writeOps s (k + 1) n (snd want) (V.pushBack wants (fst want)) (V.pushBack gots got) w1 }
 
 runWriting : Int -> ((Seen, Seen), Int)
 runWriting i =
-  let
-    s = writings
-    delimiter = num s i 2
-    term = num s (snd delimiter) 1
-    style = num s (snd term) 1
-    quote = num s (snd style) 2
-    escape = num s (snd quote) 2
-    doubled = flag s (snd escape)
-    comment = maybeByte s (snd doubled)
-    flexible = flag s (snd comment)
-    capacity = num s (snd flexible) 3
-    b =
-      withBufferCapacity (fst capacity) (withFlexible (fst flexible) (withComment (M.map charOf (fst comment)) (withDoubleQuote (fst doubled) (withWriterEscape (charOf (fst escape)) (withQuote (charOf (fst quote)) (withQuoteStyle (V.getOr QuoteStyle.Necessary styles (fst style)) (withTerminator (V.getOr Terminator.CRLF terminators (fst term)) (withDelimiter (charOf (fst delimiter)) writerBuilder))))))))
-    ops = num s (snd capacity) 1
+  let s = writings
+      delimiter = num s i 2
+      term = num s (snd delimiter) 1
+      style = num s (snd term) 1
+      quote = num s (snd style) 2
+      escape = num s (snd quote) 2
+      doubled = flag s (snd escape)
+      comment = maybeByte s (snd doubled)
+      flexible = flag s (snd comment)
+      capacity = num s (snd flexible) 3
+      b =
+        withBufferCapacity (fst capacity) (withFlexible (fst flexible) (withComment (M.map charOf (fst comment)) (withDoubleQuote (fst doubled) (withWriterEscape (charOf (fst escape)) (withQuote (charOf (fst quote)) (withQuoteStyle (V.getOr QuoteStyle.Necessary styles (fst style)) (withTerminator (V.getOr Terminator.CRLF terminators (fst term)) (withDelimiter (charOf (fst delimiter)) writerBuilder))))))))
+      ops = num s (snd capacity) 1
   in case writeOps s 0 (fst ops) (snd ops) V.empty V.empty (writer b) of
     (wants, gots, w, at) ->
-      let
-        written = bytesAt s at
+      let written = bytesAt s at
       in ((Seen.Many (V.pushBack wants (Seen.Got (V.singleton (bytesToHex (fst written))) Nothing)), Seen.Many (V.pushBack gots (Seen.Got (V.singleton (bytesToHex (toBytes w))) Nothing))), snd written)
 
 @test
@@ -375,11 +366,10 @@ fieldsOf result =
 @test
 examples : () -> () ! Test
 examples u =
-  let
-    a =
-      assertEq (fieldsOf (readAll "name,age\nAda,36\n" readerBuilder)) (Ok (rows #[
-        #["Ada", "36"]
-      ])) "read"
+  let a =
+        assertEq (fieldsOf (readAll "name,age\nAda,36\n" readerBuilder)) (Ok (rows #[
+          #["Ada", "36"]
+        ])) "read"
   in assertEq (R.mapErr errorMessage (writeAll (rows #[
     #["a", "b,c"],
     #["d", "e"]
@@ -390,9 +380,8 @@ examples u =
 @test
 trailingComment : () -> () ! Test
 trailingComment u =
-  let
-    b = withComment (Just '#') (withHasHeaders False readerBuilder)
-    a = assertEq (fieldsOf (readAll "a\n#c" b)) (Ok (rows #[#["a"], #[""]])) "no line feed"
+  let b = withComment (Just '#') (withHasHeaders False readerBuilder)
+      a = assertEq (fieldsOf (readAll "a\n#c" b)) (Ok (rows #[#["a"], #[""]])) "no line feed"
   in assertEq (fieldsOf (readAll "a\n#c\n" b)) (Ok (rows #[#["a"]])) "a line feed"
 
 reversedAndQuoted : String
@@ -402,12 +391,11 @@ reversedAndQuoted = "\"709037\",\"Oslo\"\n\"552995\",\"Den Haag\"\n"
 @test
 readmeExample : () -> () ! Test
 readmeExample u =
-  let
-    input = "city;population\nOslo;709037\n\"Den Haag\";552995\n"
-    out =
-      case readAll input (withDelimiter ';' readerBuilder) of
-        Ok rs ->
-          writeAll (V.map (\(r : StringRecord) ->
-            V.reverse (StringRecord.fields r)) rs) (withQuoteStyle QuoteStyle.Always writerBuilder)
-        Err e -> Err e
+  let input = "city;population\nOslo;709037\n\"Den Haag\";552995\n"
+      out =
+        case readAll input (withDelimiter ';' readerBuilder) of
+          Ok rs ->
+            writeAll (V.map (\(r : StringRecord) ->
+              V.reverse (StringRecord.fields r)) rs) (withQuoteStyle QuoteStyle.Always writerBuilder)
+          Err e -> Err e
   in assertEq (R.mapErr errorMessage out) (Ok reversedAndQuoted) "reversed and quoted"
