@@ -38,15 +38,19 @@ input : String
 input = "city;population\nOslo;709037\n\"Den Haag\";552995\n"
 
 reversed : Result CsvError String
-reversed = case readAll input (withDelimiter ';' readerBuilder) of
-  Ok rows -> writeAll (V.map (\(r : StringRecord) -> V.reverse (StringRecord.fields r)) rows) (withQuoteStyle Always writerBuilder)
-  Err e -> Err e
+reversed =
+  case readAll input (withDelimiter ';' readerBuilder) of
+    Ok rows -> writeAll (V.map backwards rows) (withQuoteStyle Always writerBuilder)
+    Err e -> Err e
+
+backwards : StringRecord -> Vector String
+backwards r = V.reverse r.fields
 ```
 
 This gives:
 
 ```text
-Ok("\"709037\",\"Oslo\"\n\"552995\",\"Den Haag\"\n")
+Ok "\"709037\",\"Oslo\"\n\"552995\",\"Den Haag\"\n"
 ```
 
 The crate's readers and writers change in place. Here each operation returns
@@ -78,11 +82,12 @@ nest: `withQuote '\'' (withDelimiter ';' readerBuilder)`.
 - **Shortcut:** `readAll text builder` gives every record, or the first error.
 
 A `StringRecord` has `fields : Vector String`, and a `ByteRecord` has
-`fields : Vector (Array UInt8)`; as the two share field names, read them as
-`StringRecord.fields r` and `ByteRecord.fields r`, or with `field i r` and
-`byteField i r`. Both have a `position`, with `byte`, `line` and `index` (the
-crate's `record`). A `CsvError` is `Utf8` or `UnequalLengths`. `errorMessage`
-gives its text as the crate displays it, and `errorPosition` gives where it
+`fields : Vector (Array UInt8)`. As the two share field names, `r.fields`
+needs the type of `r` to be known; `StringRecord.fields r` and
+`ByteRecord.fields r` say it, and `field i r` and `byteField i r` read one.
+Both have a `position`, with `byte`, `line` and `index` (the crate's
+`record`). A `CsvError` is `Utf8` or `UnequalLengths`. `errorMessage` gives
+its text as the crate displays it, and `errorPosition` gives where it
 happened.
 
 ### Writing

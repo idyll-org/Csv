@@ -1,4 +1,4 @@
--- csv: reading and writing CSV. A port of Rust's `csv` crate, version 1.4.0,
+-- Csv: reading and writing CSV. A port of Rust's `csv` crate, version 1.4.0,
 -- and the `csv-core` 0.1.13 parser underneath it, without serde.
 --
 --   use Csv (readerBuilder, readAll, writerBuilder, writeAll)
