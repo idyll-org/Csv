@@ -7,9 +7,10 @@
 -- port's authors. Licensed under MIT or the Unlicense: see LICENSE-MIT,
 -- UNLICENSE and COPYRIGHT.
 
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
-use Std.Bytes (stringToBytes, bytesToString)
+use Std.Bytes as Bytes
 use Csv.Core.*
 use Csv.Record.*
 
@@ -173,7 +174,7 @@ writeByteField bytes w = fieldImpl bytes w
 
 @pub
 writeField : String -> Writer -> Writer
-writeField text w = fieldImpl (stringToBytes text) w
+writeField text w = fieldImpl (Bytes.fromString text) w
 
 -- Writes a record of bytes and ends it, a field at a time: the crate's
 -- `write_record`. On an error, the fields are written but the record is not
@@ -186,7 +187,7 @@ writeRecordBytes fields w =
 -- Writes a record of text and ends it.
 @pub
 writeRecord : Vector String -> Writer -> (Result CsvError (), Writer)
-writeRecord fields w = writeRecordBytes (V.map (\(s : String) -> stringToBytes s) fields) w
+writeRecord fields w = writeRecordBytes (V.map (\(s : String) -> Bytes.fromString s) fields) w
 
 -- One field of the fast path, with the delimiter before it.
 fastPiece : CoreWriter -> (Int, Array UInt8) -> Vector UInt8
@@ -197,7 +198,7 @@ fastPiece core p =
           quoteByte = V.singleton (toUInt8 cfg.wcQuote)
           sep = if i > 0 then V.singleton (toUInt8 cfg.wcDelimiter) else V.empty
       in if shouldQuote core f
-        then (case quoteInto f 0 (2 * arrayLen f) cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote of {
+        then (case quoteInto f 0 (2 * Array.length f) cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote of {
           (a, b, quoted) -> V.concat (V.fromList #[sep, quoteByte, quoted, quoteByte]) })
         else V.append sep (V.fromArray f)
 
@@ -230,7 +231,7 @@ toBytes w = V.toArray w.out
 -- Everything written, as text.
 @pub
 toText : Writer -> String
-toText w = bytesToString (toBytes w)
+toText w = Bytes.toString (toBytes w)
 
 writeRow : Result CsvError Writer -> Vector String -> Result CsvError Writer
 writeRow acc row =

@@ -8,11 +8,12 @@
 -- port's authors. Licensed under MIT or the Unlicense: see LICENSE-MIT,
 -- UNLICENSE and COPYRIGHT.
 
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
 use Std.Maybe as M
 use Std.Bool (not)
-use Std.Bytes (stringToBytes)
+use Std.Bytes as Bytes
 use Csv.Core.*
 use Csv.Record.*
 
@@ -151,7 +152,7 @@ fromBytes bytes b =
 -- A reader of `text`.
 @pub
 fromString : String -> ReaderBuilder -> Reader
-fromString text b = fromBytes (stringToBytes text) b
+fromString text b = fromBytes (Bytes.fromString text) b
 
 -- Where the reader is: the start of the next record.
 @pub
@@ -176,7 +177,7 @@ minInt a b
 fillBuffer : Reader -> Reader
 fillBuffer r
   | r.consumed >= r.filled =
-    { r | filled = r.consumed + minInt r.rCapacity (arrayLen r.rInput - r.consumed) }
+    { r | filled = r.consumed + minInt r.rCapacity (Array.length r.rInput - r.consumed) }
   | otherwise = r
 
 -- The fields of `bytes`, split at `ends`.
@@ -185,7 +186,7 @@ splitFields bytes ends =
   let arr = V.toArray bytes
       step =
         \(acc : (Vector (Array UInt8), Int)) (stop : Int) ->
-          case acc of (fields, start) -> (V.pushBack fields (arraySlice arr start stop), stop)
+          case acc of (fields, start) -> (V.pushBack fields (Array.slice arr start stop), stop)
   in case V.foldl step (V.empty, 0) ends of (fields, last) -> fields
 
 -- Counts the record, and checks its length against the first's.
@@ -369,7 +370,7 @@ byteHeaders r =
 @pub
 setHeaders : Vector String -> Reader -> Reader
 setHeaders fields r =
-  setHeadersFrom (Ok (filledOf (V.map (\(s : String) -> stringToBytes s) fields))) r
+  setHeadersFrom (Ok (filledOf (V.map (\(s : String) -> Bytes.fromString s) fields))) r
 
 @pub
 setByteHeaders : Vector (Array UInt8) -> Reader -> Reader

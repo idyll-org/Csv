@@ -8,9 +8,11 @@
 -- port's authors. Licensed under MIT or the Unlicense: see LICENSE-MIT,
 -- UNLICENSE and COPYRIGHT.
 
+use Std.Char as C
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
-use Std.Bytes (stringToBytes)
+use Std.Bytes as Bytes
 use Std.Collections.List as L
 use Std.Bool (not)
 use Std.Maybe as M
@@ -188,7 +190,7 @@ classesOf cfg =
 findRep : Array Int -> Int -> Int -> Maybe Int
 findRep classes k c
   | c < 0 = Nothing
-  | arrayGetOr 0 classes c == k = Just c
+  | Array.getOr 0 classes c == k = Just c
   | otherwise = findRep classes k (c - 1)
 
 -- A parser for `cfg`, at the start: the crate's `build_dfa`. Each table
@@ -241,14 +243,14 @@ finalState state
 
 @pub(pkg)
 byteAt : Array UInt8 -> Int -> Int
-byteAt input i = toInt (arrayGetOr (toUInt8 0) input i)
+byteAt input i = toInt (Array.getOr (toUInt8 0) input i)
 
 -- A run of ordinary bytes, copied straight to the output.
 @terminating
 scanFrom : CoreReader -> Array UInt8 -> Int -> Int -> Int -> Vector UInt8 -> (Int, Vector UInt8)
 scanFrom r input stop outSpace j acc
-  | j < stop and V.len acc < outSpace and arrayGetOr 0 r.crClasses (byteAt input j) == 0 =
-    scanFrom r input stop outSpace (j + 1) (V.pushBack acc (arrayGetOr (toUInt8 0) input j))
+  | j < stop and V.len acc < outSpace and Array.getOr 0 r.crClasses (byteAt input j) == 0 =
+    scanFrom r input stop outSpace (j + 1) (V.pushBack acc (Array.getOr (toUInt8 0) input j))
   | otherwise = (j, acc)
 
 -- The DFA's loop: the bytes it got to, the field bytes and ends, its state
@@ -269,9 +271,9 @@ parseLoop
 parseLoop r input stop outSpace endsSpace i out ends state line
   | i < stop and V.len out < outSpace and V.len ends < endsSpace =
     let b = byteAt input i
-    in case arrayGetOr (0, False) r.crTable (state * r.crNumClasses + arrayGetOr 0 r.crClasses b) of
+    in case Array.getOr (0, False) r.crTable (state * r.crNumClasses + Array.getOr 0 r.crClasses b) of
       (next, copies) ->
-        let out1 = if copies then V.pushBack out (arrayGetOr (toUInt8 0) input i) else out
+        let out1 = if copies then V.pushBack out (Array.getOr (toUInt8 0) input i) else out
             line1 = if b == 10 then line + 1 else line
             ends1 =
               if next >= endFieldDelim then V.pushBack ends (r.crOutputPos + V.len out1) else ends
@@ -364,7 +366,7 @@ digitsFrom bytes i =
 
 atOr : Array UInt8 -> Int -> Int
 atOr bytes i
-  | i < arrayLen bytes = byteAt bytes i
+  | i < Array.length bytes = byteAt bytes i
   | otherwise = 0 - 1
 
 lowerByte : Int -> Int
@@ -373,7 +375,7 @@ lowerByte c
   | otherwise = c
 
 isWord : Vector Int -> String -> Bool
-isWord rest w = rest == (w |> stringToBytes |> V.fromArray |> V.map (\(b : UInt8) -> toInt b))
+isWord rest w = rest == (w |> Bytes.fromString |> V.fromArray |> V.map (\(b : UInt8) -> toInt b))
 
 -- Whether `s` fails to parse as a Rust `f64`: optionally signed `inf`,
 -- `infinity` or `nan` in any case, or digits with an optional point and
@@ -381,7 +383,7 @@ isWord rest w = rest == (w |> stringToBytes |> V.fromArray |> V.map (\(b : UInt8
 @pub
 isNonNumeric : Array UInt8 -> Bool
 isNonNumeric bytes =
-  let n = arrayLen bytes
+  let n = Array.length bytes
       at = \(i : Int) -> atOr bytes i
       signed = if at 0 == 43 or at 0 == 45 then 1 else 0
       rest = V.map (\(i : Int) -> lowerByte (at i)) (V.range signed n)
@@ -419,8 +421,8 @@ coreWriter cfg =
 @terminating
 anySpecial : Array Bool -> Array UInt8 -> Int -> Bool
 anySpecial special field i
-  | i >= arrayLen field = False
-  | arrayGetOr False special (byteAt field i) = True
+  | i >= Array.length field = False
+  | Array.getOr False special (byteAt field i) = True
   | otherwise = anySpecial special field (i + 1)
 
 @pub(pkg)
@@ -436,13 +438,13 @@ shouldQuote w field =
 -- consumed, and the bytes it wrote.
 optimistic : Array UInt8 -> Int -> Int -> Int -> (Bool, Int, Vector UInt8)
 optimistic input from stop space
-  | stop - from > space = (False, space, V.fromArray (arraySlice input from (from + space)))
-  | otherwise = (True, stop - from, V.fromArray (arraySlice input from stop))
+  | stop - from > space = (False, space, V.fromArray (Array.slice input from (from + space)))
+  | otherwise = (True, stop - from, V.fromArray (Array.slice input from stop))
 
 @terminating
 nextQuote : Array UInt8 -> Int -> Int -> Maybe Int
 nextQuote input quote i
-  | i >= arrayLen input = Nothing
+  | i >= Array.length input = Nothing
   | byteAt input i == quote = Just i
   | otherwise = nextQuote input quote (i + 1)
 
@@ -460,7 +462,7 @@ quoteFrom
 quoteFrom input from quote escape doubleQuote i room out =
   case nextQuote input quote i of
     Nothing ->
-      (case optimistic input i (arrayLen input) room of {
+      (case optimistic input i (Array.length input) room of {
         (done, used, bytes) -> (done, i + used - from, V.append out bytes) })
     Just q ->
       case optimistic input i q room of
@@ -492,7 +494,7 @@ coreWriteField w input from space =
   let opening =
         if w.cwInField
           then Just (w, space, V.empty)
-          else let quoting = shouldQuote w (arraySlice input from (arrayLen input))
+          else let quoting = shouldQuote w (Array.slice input from (Array.length input))
                    w1 = { w | cwQuoting = quoting }
                in if quoting
                  then (if space < 1
@@ -501,14 +503,14 @@ coreWriteField w input from space =
                  else Just (w1, space, V.empty)
   in case opening of
     Nothing ->
-      (False, 0, V.empty, { w | cwQuoting = shouldQuote w (arraySlice input from (arrayLen input)) })
+      (False, 0, V.empty, { w | cwQuoting = shouldQuote w (Array.slice input from (Array.length input)) })
     Just (w2, room, prefix) ->
       let w3 = { w2 | cwInField = True }
           cfg = w3.cwCfg
           written =
             if w3.cwQuoting
               then quoteInto input from room cfg.wcQuote cfg.wcEscape cfg.wcDoubleQuote
-              else optimistic input from (arrayLen input) room
+              else optimistic input from (Array.length input) room
       in case written of
         (done, used, bytes) ->
           (done, used, V.append prefix bytes, { w3 | cwRecordBytes = w3.cwRecordBytes + V.len bytes })
@@ -590,7 +592,7 @@ trait Configure (b : Type) where
 -- Rust's `as u8` takes it.)
 @pub(pkg)
 byteOf : Char -> Int
-byteOf c = charCode c % 256
+byteOf c = C.code c % 256
 
 -- The byte between fields: an ASCII character.
 @pub
