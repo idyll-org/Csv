@@ -5,9 +5,12 @@
 -- port's authors. Licensed under MIT or the Unlicense: see LICENSE-MIT,
 -- UNLICENSE and COPYRIGHT.
 
+use Std.Char as C
+use Std.String as S
+use Std.Collections.Array as Array
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
-use Std.Bytes (stringToBytes, bytesToString)
+use Std.Bytes as Bytes
 
 -- Where a record starts: its byte offset, its line (from 1) and its index
 -- among the records read (from 0).
@@ -75,7 +78,7 @@ grow cap need
 
 @pub(pkg)
 sumLengths : Vector (Array UInt8) -> Int
-sumLengths fields = V.foldl (\(n : Int) (f : Array UInt8) -> n + arrayLen f) 0 fields
+sumLengths fields = V.foldl (\(n : Int) (f : Array UInt8) -> n + Array.length f) 0 fields
 
 -- A record built a field at a time, as `StringRecord::from(vec)` builds it.
 @pub(pkg)
@@ -100,7 +103,7 @@ toByteRecord f = ByteRecord { fields = f.fFields, position = f.fPosition }
 
 byteOr : Array UInt8 -> Int -> Int
 byteOr bytes i
-  | i < arrayLen bytes = toInt (arrayGetOr (toUInt8 0) bytes i)
+  | i < Array.length bytes = toInt (Array.getOr (toUInt8 0) bytes i)
   | otherwise = 0 - 1
 
 cont : Array UInt8 -> Int -> Int -> Int -> Bool
@@ -134,7 +137,7 @@ seqLen bytes i
 @terminating
 invalidFrom : Array UInt8 -> Int -> Maybe Int
 invalidFrom bytes i
-  | i >= arrayLen bytes = Nothing
+  | i >= Array.length bytes = Nothing
   | otherwise = let len = seqLen bytes i in if len == 0 then Just i else invalidFrom bytes (i + len)
 
 -- The length of the valid UTF-8 prefix of `bytes`, or `Nothing` if it is all
@@ -163,7 +166,7 @@ validate f = validateFrom f.fFields 0
 toStringRecord : Filled -> StringRecord
 toStringRecord f =
   StringRecord {
-    fields = V.map (\(b : Array UInt8) -> bytesToString b) f.fFields,
+    fields = V.map (\(b : Array UInt8) -> Bytes.toString b) f.fFields,
     position = f.fPosition
   }
 
@@ -175,44 +178,44 @@ isAsciiSpace b = b == 32 or b == 9 or b == 10 or b == 12 or b == 13
 @terminating
 asciiStart : Array UInt8 -> Int -> Int
 asciiStart bytes i
-  | i < arrayLen bytes and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes i)) =
+  | i < Array.length bytes and isAsciiSpace (toInt (Array.getOr (toUInt8 0) bytes i)) =
     asciiStart bytes (i + 1)
   | otherwise = i
 
 @terminating
 asciiStop : Array UInt8 -> Int -> Int -> Int
 asciiStop bytes j lo
-  | j > lo and isAsciiSpace (toInt (arrayGetOr (toUInt8 0) bytes (j - 1))) =
+  | j > lo and isAsciiSpace (toInt (Array.getOr (toUInt8 0) bytes (j - 1))) =
     asciiStop bytes (j - 1) lo
   | otherwise = j
 
 trimAscii : Array UInt8 -> Array UInt8
 trimAscii bytes =
-  let s = asciiStart bytes 0 in arraySlice bytes s (asciiStop bytes (arrayLen bytes) s)
+  let s = asciiStart bytes 0 in Array.slice bytes s (asciiStop bytes (Array.length bytes) s)
 
 -- Unicode's `White_Space` property, as Rust's `char::is_whitespace` has it.
 isWhitespace : Char -> Bool
 isWhitespace c =
-  let n = charCode c
+  let n = C.code c
   in (n >= 9 and n <= 13) or n == 32 or n == 133 or n == 160 or n == 5760 or (n >= 8192 and n <= 8202) or n == 8232 or n == 8233 or n == 8239 or n == 8287 or n == 12288
 
 @terminating
 charStart : Array Char -> Int -> Int
 charStart cs i
-  | i < arrayLen cs and isWhitespace (arrayGetOr 'a' cs i) = charStart cs (i + 1)
+  | i < Array.length cs and isWhitespace (Array.getOr 'a' cs i) = charStart cs (i + 1)
   | otherwise = i
 
 @terminating
 charStop : Array Char -> Int -> Int -> Int
 charStop cs j lo
-  | j > lo and isWhitespace (arrayGetOr 'a' cs (j - 1)) = charStop cs (j - 1) lo
+  | j > lo and isWhitespace (Array.getOr 'a' cs (j - 1)) = charStop cs (j - 1) lo
   | otherwise = j
 
 trimUnicode : Array UInt8 -> Array UInt8
 trimUnicode bytes =
-  let cs = stringToChars (bytesToString bytes)
+  let cs = S.toCharArray (Bytes.toString bytes)
       s = charStart cs 0
-  in stringToBytes (charsToString (arraySlice cs s (charStop cs (arrayLen cs) s)))
+  in Bytes.fromString (S.fromCharArray (Array.slice cs s (charStop cs (Array.length cs) s)))
 
 -- The record with each field trimmed, rebuilt as the crate rebuilds it: with
 -- buffers just the size of what it held.

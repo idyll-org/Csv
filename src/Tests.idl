@@ -2,6 +2,8 @@
 -- `Cases.idl`, done by the same steps as the crate did them, plus a few
 -- examples.
 
+use Std.Char as C
+use Std.String as S
 use Std.Test (assertEq)
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
@@ -10,7 +12,7 @@ use Std.Maybe as M
 use Std.Tuple (fst, snd)
 use Std.Bool (not)
 use Std.Collections.List as L
-use Std.Bytes (stringToBytes, bytesToString, bytesToHex)
+use Std.Bytes as Bytes
 use Csv.Cases (readings, writings, numbers)
 use Csv.Core.*
 use Csv.Record.*
@@ -23,7 +25,7 @@ use Csv.Writer.*
 numFrom : String -> Int -> Int -> Int -> Int -> Int
 numFrom s i n k acc
   | k >= n = acc
-  | otherwise = numFrom s i n (k + 1) (acc * 64 + (stringByteAt s (i + k) - 48))
+  | otherwise = numFrom s i n (k + 1) (acc * 64 + (S.byteOrStop s (i + k) - 48))
 
 -- A base-64 number of `n` digits at `i`, and where the next field starts.
 num : String -> Int -> Int -> (Int, Int)
@@ -31,7 +33,7 @@ num s i n = (numFrom s i n 0 0, i + n)
 
 -- A string, its length first.
 str : String -> Int -> (String, Int)
-str s i = let len = fst (num s i 3) in (stringSlice s (i + 3) (i + 3 + len), i + 3 + len)
+str s i = let len = fst (num s i 3) in (S.slice s (i + 3) (i + 3 + len), i + 3 + len)
 
 flag : String -> Int -> (Bool, Int)
 flag s i = case num s i 1 of (n, at) -> (n == 1, at)
@@ -64,7 +66,7 @@ bytesList : String -> Int -> Int -> (Vector (Array UInt8), Int)
 bytesList s n i = listOf n i (\(p : Int) -> bytesAt s p)
 
 hexes : Vector (Array UInt8) -> Vector String
-hexes fields = V.map (\(b : Array UInt8) -> bytesToHex b) fields
+hexes fields = V.map (\(b : Array UInt8) -> Bytes.toHex b) fields
 
 -- What an operation gave, in a form both sides can be compared in: fields
 -- as hex.
@@ -104,7 +106,7 @@ seenText result =
   case result of
     Ok (Just r) ->
       Seen.Got
-        (r |> StringRecord.fields |> V.map (\(f : String) -> stringToBytes f) |> hexes)
+        (r |> StringRecord.fields |> V.map (\(f : String) -> Bytes.fromString f) |> hexes)
         (StringRecord.position r)
     Ok Nothing -> Seen.Nothing
     Err e -> Seen.Failed (errorMessage e)
@@ -120,7 +122,7 @@ trims : Vector Trim
 trims = V.fromList #[Trim.NoTrim, Trim.Headers, Trim.Fields, Trim.All]
 
 charOf : Int -> Char
-charOf b = charFromCode b
+charOf b = C.fromCode b
 
 readReaderConfig : String -> Int -> (ReaderBuilder, Int)
 readReaderConfig s i =
@@ -172,7 +174,7 @@ readOp s i r
         case bytesList s n from of {
           (fields, next) ->
             ((Seen.Nothing, Seen.Nothing), next, setHeaders (V.map (\(f : Array UInt8) ->
-              bytesToString f) fields) r) } }
+              Bytes.toString f) fields) r) } }
   | k == 5 =
     case num s at 1 of {
       (n, from) ->
@@ -241,7 +243,7 @@ checkAll
   -> Vector (Int, a, a)
   -> (Int, Vector (Int, a, a))
 checkAll s run i n bad
-  | i >= stringByteLength s = (n, bad)
+  | i >= S.byteLength s = (n, bad)
   | otherwise =
     case run i of {
       ((want, got), next) ->
@@ -330,7 +332,7 @@ runWriting i =
   in case writeOps s 0 (fst ops) (snd ops) V.empty V.empty (writer b) of
     (wants, gots, w, at) ->
       let written = bytesAt s at
-      in ((Seen.Many (V.pushBack wants (Seen.Got (V.singleton (bytesToHex (fst written))) Nothing)), Seen.Many (V.pushBack gots (Seen.Got (V.singleton (bytesToHex (toBytes w))) Nothing))), snd written)
+      in ((Seen.Many (V.pushBack wants (Seen.Got (V.singleton (Bytes.toHex (fst written))) Nothing)), Seen.Many (V.pushBack gots (Seen.Got (V.singleton (Bytes.toHex (toBytes w))) Nothing))), snd written)
 
 @test
 writingsMatchTheCrate : () -> () ! Test
@@ -344,7 +346,7 @@ runNumber i =
   case str numbers i of
     (t, next) ->
       (case flag numbers next of {
-        (want, after) -> ((want, isNonNumeric (stringToBytes t)), after) })
+        (want, after) -> ((want, isNonNumeric (Bytes.fromString t)), after) })
 
 @test
 numbersMatchTheCrate : () -> () ! Test
